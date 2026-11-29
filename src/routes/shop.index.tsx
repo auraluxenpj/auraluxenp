@@ -293,7 +293,7 @@ function Shop() {
       ) : null}
 
       {/* Search + filters */}
-      <div className="auraluxe-filter-panel mt-7 rounded-sm border border-[#e9dfd5] bg-[#fffdf9] p-4 shadow-sm sm:p-6">
+      <div id="auraluxe-filters" className="auraluxe-filter-panel scroll-mt-28 mt-7 rounded-sm border border-[#e9dfd5] bg-[#fffdf9] p-4 shadow-sm sm:p-6">
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -530,6 +530,38 @@ function Shop() {
           {t("seenAll")} {filtered.length} {t("pieces")}
         </p>
       ) : null}
+      <nav
+        aria-label={language === "ne" ? "फिल्टर र क्रमबद्ध" : "Filter and sort products"}
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 border-t border-[#e7ded6] bg-white/95 shadow-[0_-4px_18px_rgba(40,30,20,0.08)] backdrop-blur md:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => document.getElementById("auraluxe-filters")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+          className="flex min-h-14 items-center justify-center gap-2 border-r border-[#eee6df] text-[11px] font-medium uppercase tracking-[0.16em] text-[#39332f]"
+        >
+          <span aria-hidden="true">☷</span>
+          {language === "ne" ? "फिल्टर" : "Filter"}
+        </button>
+        <label className="relative flex min-h-14 items-center justify-center gap-2 text-[11px] font-medium uppercase tracking-[0.16em] text-[#39332f]">
+          <span aria-hidden="true">↕</span>
+          <span>{language === "ne" ? "क्रमबद्ध" : "Sort by"}</span>
+          <select
+            aria-label={language === "ne" ? "क्रमबद्ध गर्नुहोस्" : "Sort products"}
+            value={search.sort ?? "newest"}
+            onChange={(event) => update({ sort: event.target.value })}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          >
+            <option value="newest">{t("sortNew")}</option>
+            <option value="bestsellers">{t("bestSellers")}</option>
+            <option value="popular">{t("featured")}</option>
+            <option value="discount">{t("biggestDiscount")}</option>
+            <option value="price-asc">{t("priceLowHigh")}</option>
+            <option value="price-desc">{t("priceHighLow")}</option>
+            <option value="name">{t("nameAZ")}</option>
+          </select>
+        </label>
+      </nav>
+
     </SiteLayout>
   );
 }
