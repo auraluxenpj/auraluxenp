@@ -5,7 +5,7 @@ type SizeRow = { id: string; sizes: string[] | null; bizsathi_product_id: string
 type Db = {
   from: (table: string) => {
     select: (columns: string) => {
-      not: (column: string, operator: string, value: string) => {
+      not: (column: string, operator: string, value: null) => {
         order: (column: string, options: { ascending: boolean }) => {
           range: (from: number, to: number) => Promise<{ data: SizeRow[] | null; error: { message: string } | null }>;
         };
@@ -38,7 +38,7 @@ export const Route = createFileRoute('/api/public/auraluxe-size-catalogue')({
       for (let offset = 0; ; offset += 1000) {
         const page = await db.from('products')
           .select('id,sizes,bizsathi_product_id')
-          .not('bizsathi_product_id', 'is', 'null')
+          .not('bizsathi_product_id', 'is', null)
           .order('id', { ascending: true })
           .range(offset, offset + 999);
         if (page.error || !page.data) {
