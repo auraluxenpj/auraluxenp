@@ -87,7 +87,7 @@ export function ProductCard({
         <Heart className={`size-[18px] ${isWishlisted(product.id) ? "fill-current" : ""}`} />
       </button>
       <div className="px-1 pb-1 pt-2 sm:px-2 sm:pb-2 sm:pt-4">
-        <h3 className="line-clamp-2 min-h-[2.5rem] font-display text-sm leading-tight sm:min-h-0 sm:text-xl">
+        <h3 className="line-clamp-2 min-h-0 font-display text-sm leading-tight sm:min-h-0 sm:text-xl">
           <Link to="/shop/product/$slug" params={{ slug: product.slug }}>
             {displayName}
           </Link>
