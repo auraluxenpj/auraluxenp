@@ -77,7 +77,7 @@ export function ProductCard({
             </span>
           ) : null}
           {discounted && !outOfStock ? (
-            <span className="absolute left-0 top-3 bg-[#bd666b] px-2.5 py-1 text-[10px] font-medium text-white sm:top-4 sm:px-3 sm:text-xs">
+            <span className="absolute left-0 top-12 bg-[#bd666b] px-2.5 py-1 text-[10px] font-medium text-white sm:top-4 sm:px-3 sm:text-xs">
               {discountPercent}% {t("off")}
             </span>
           ) : null}
