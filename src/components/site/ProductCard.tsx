@@ -1,11 +1,26 @@
 import { useState } from "react";
-import { Heart } from "lucide-react";
+import { Eye, Heart } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { effectivePrice, hasDiscount, productImage, productImages, type StorefrontProduct } from "@/lib/data";
 import { useCart, useMoney } from "@/lib/store";
 import { toast } from "sonner";
 import { QuickPickDialog } from "@/components/site/QuickPickDialog";
 import { localizedContent, useLanguage } from "@/lib/i18n";
+
+const SWATCHES: Record<string, string> = {
+  black: "#171717", white: "#ffffff", ivory: "#f3eadb", cream: "#f2ead8",
+  beige: "#d8c4a5", brown: "#795548", maroon: "#7b263a", red: "#c62828",
+  pink: "#e8a0b4", magenta: "#a00070", purple: "#7b168d", lavender: "#b7a0d2",
+  blue: "#315b91", navy: "#172b4d", teal: "#008b8b", green: "#39834a",
+  olive: "#777b32", yellow: "#e3c54b", orange: "#d87832", grey: "#929292",
+  gray: "#929292", gold: "#c6a04b", silver: "#b8bdc4",
+};
+
+function swatchColour(value: string) {
+  const normalized = value.trim().toLowerCase();
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(normalized)) return normalized;
+  return Object.entries(SWATCHES).find(([name]) => normalized.includes(name))?.[1] ?? "#c9c1b8";
+}
 
 export function ProductCard({
   product,
@@ -25,15 +40,9 @@ export function ProductCard({
   const discounted = hasDiscount(product);
   const outOfStock = product.stock <= 0;
   const [picking, setPicking] = useState(false);
-
-  // When the piece offers more than one size or colour, the shopper must
-  // choose them before anything goes into the bag.
   const needsPick = (product.sizes?.length ?? 0) > 1 || (product.colors?.length ?? 0) > 1;
-
   const badge = product.is_new ? t("newBadge") : product.is_bestseller ? t("bestSellerBadge") : null;
-  const discountPercent = discounted
-    ? Math.round((1 - price / Number(product.price)) * 100)
-    : 0;
+  const discountPercent = discounted ? Math.round((1 - price / Number(product.price)) * 100) : 0;
 
   const quickAdd = () => {
     add({
@@ -50,71 +59,94 @@ export function ProductCard({
   };
 
   return (
-    <article className="group glass relative rounded-2xl p-2 transition hover:-translate-y-1 sm:rounded-3xl sm:p-3">
-      <Link to="/shop/product/$slug" params={{ slug: product.slug }} className="relative block">
-        <img
-          src={cardImage}
-          alt={displayName}
-          loading="lazy"
-          decoding="async"
-          width={1024}
-          height={1280}
-          className="aspect-[2/3] w-full rounded-xl bg-[#f8f5f1] object-cover p-0 sm:aspect-[4/5] sm:rounded-2xl"
-        />
-        {badge ? (
-          <span className="absolute left-2 top-2 rounded-full bg-accent/90 px-2 py-0.5 text-[9px] uppercase tracking-[0.18em] text-accent-foreground backdrop-blur sm:left-3 sm:top-3 sm:px-3 sm:py-1 sm:text-[10px]">
-            {badge}
-          </span>
-        ) : null}
-        {discounted && !outOfStock ? (
-          <span className="absolute right-2 top-2 rounded-full bg-primary px-2.5 py-1 text-[10px] font-semibold tracking-wide text-primary-foreground shadow-sm sm:right-3 sm:top-3 sm:px-3 sm:text-xs">
-            {discountPercent}% {t("off")}
-          </span>
-        ) : null}
-        {outOfStock ? (
-          <span className="absolute right-2 top-2 rounded-full bg-primary/90 px-2 py-0.5 text-[9px] uppercase tracking-[0.18em] text-primary-foreground sm:right-3 sm:top-3 sm:px-3 sm:py-1 sm:text-[10px]">
-            {t("soldOut")}
-          </span>
-        ) : null}
-      </Link>
-      <button
-        type="button"
-        onClick={() => toggleWishlist(product.id)}
-        aria-label={isWishlisted(product.id) ? "Remove from wishlist" : "Add to wishlist"}
-        aria-pressed={isWishlisted(product.id)}
-        className="absolute right-4 top-4 z-10 grid size-9 place-items-center rounded-full bg-white/95 text-[#762b3b] shadow-sm transition hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#762b3b]"
-      >
-        <Heart className={`size-[18px] ${isWishlisted(product.id) ? "fill-current" : ""}`} />
-      </button>
-      <div className="px-1 pb-1 pt-2 sm:px-2 sm:pb-2 sm:pt-4">
-        <h3 className="line-clamp-2 min-h-0 font-display text-sm leading-tight sm:min-h-0 sm:text-xl">
-          <Link to="/shop/product/$slug" params={{ slug: product.slug }}>
-            {displayName}
-          </Link>
-        </h3>
-        <div className="mt-1 flex min-h-0 items-end justify-between gap-2 sm:mt-2 sm:min-h-8">
-          <div className="min-w-0">
-            <p className="font-display text-base leading-none text-primary sm:text-lg">{money(price)}</p>
-            {discounted ? (
-              <p className="mt-1 text-[10px] leading-none text-muted-foreground line-through sm:text-xs">
-                {money(Number(product.price))}
-              </p>
-            ) : null}
-          </div>
-          {discounted ? (
-            <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-primary sm:text-xs">
-              {t("save")} {discountPercent}%
+    <article className="group relative min-w-0">
+      <div className="relative overflow-hidden bg-[#f8f5f1]">
+        <Link to="/shop/product/$slug" params={{ slug: product.slug }} className="relative block">
+          <img
+            src={cardImage}
+            alt={displayName}
+            loading="lazy"
+            decoding="async"
+            width={1024}
+            height={1280}
+            className="aspect-[2/3] w-full object-cover transition-transform duration-500 group-hover:scale-[1.025] sm:aspect-[4/5]"
+          />
+          {badge ? (
+            <span className="absolute left-0 top-3 bg-white/90 px-2.5 py-1 text-[9px] font-medium uppercase tracking-[0.16em] text-[#493b36] sm:top-4 sm:px-3 sm:text-[10px]">
+              {badge}
             </span>
           ) : null}
+          {discounted && !outOfStock ? (
+            <span className="absolute left-0 top-12 bg-[#bd666b] px-2.5 py-1 text-[10px] font-medium text-white sm:top-4 sm:px-3 sm:text-xs">
+              {discountPercent}% {t("off")}
+            </span>
+          ) : null}
+          {outOfStock ? (
+            <span className="absolute left-0 top-3 bg-black/70 px-2.5 py-1 text-[9px] uppercase tracking-[0.16em] text-white">
+              {t("soldOut")}
+            </span>
+          ) : null}
+        </Link>
+        <button
+          type="button"
+          onClick={() => toggleWishlist(product.id)}
+          aria-label={isWishlisted(product.id) ? "Remove from wishlist" : "Add to wishlist"}
+          aria-pressed={isWishlisted(product.id)}
+          className="absolute right-2 top-2 z-10 grid size-9 place-items-center rounded-full bg-white/90 text-[#292522] transition hover:bg-white sm:right-3 sm:top-3"
+        >
+          <Heart className={`size-[18px] ${isWishlisted(product.id) ? "fill-current text-[#a33b50]" : ""}`} />
+        </button>
+        <Link
+          to="/shop/product/$slug"
+          params={{ slug: product.slug }}
+          aria-label={`View ${displayName}`}
+          className="absolute bottom-2 right-2 grid size-9 place-items-center rounded-full bg-white/90 text-[#292522] transition hover:bg-white sm:bottom-3 sm:right-3"
+        >
+          <Eye className="size-[18px]" />
+        </Link>
+      </div>
+
+      <div className="px-0.5 pb-3 pt-2.5 sm:pt-3">
+        <div className="flex items-start justify-between gap-2">
+          <h3 className="line-clamp-2 min-h-[2.5em] flex-1 font-body text-[12px] leading-[1.45] text-[#39332f] sm:text-sm">
+            <Link to="/shop/product/$slug" params={{ slug: product.slug }} className="hover:underline">
+              {displayName}
+            </Link>
+          </h3>
         </div>
-        <p className="mt-2 line-clamp-1 min-h-4 text-[10px] uppercase tracking-[0.1em] text-muted-foreground sm:text-xs">
-          {[displayFabric, product.sizes?.join(" ")].filter(Boolean).join(" · ") || t("exploreCollection")}
-        </p>
+        <div className="mt-1.5 flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-body text-[13px] font-semibold text-[#26211f] sm:text-sm">{money(price)}</span>
+          {discounted ? (
+            <>
+              <span className="text-[11px] text-[#8b817a] line-through sm:text-xs">{money(Number(product.price))}</span>
+              <span className="rounded-full bg-[#fce8e8] px-2 py-0.5 text-[9px] font-medium text-[#b33a43] sm:text-[10px]">
+                {discountPercent}% OFF
+              </span>
+            </>
+          ) : null}
+        </div>
+        {(product.colors?.length ?? 0) > 0 ? (
+          <div className="mt-2 flex min-h-4 items-center gap-1.5" aria-label={product.colors?.join(", ")}>
+            {product.colors?.slice(0, 5).map((colour) => (
+              <span
+                key={colour}
+                title={colour}
+                className="size-[15px] rounded-full border border-black/10 ring-1 ring-transparent transition group-hover:ring-black/20"
+                style={{ backgroundColor: swatchColour(colour) }}
+              />
+            ))}
+            {(product.colors?.length ?? 0) > 5 ? (
+              <span className="text-[9px] text-[#847a73]">+{product.colors!.length - 5}</span>
+            ) : null}
+          </div>
+        ) : displayFabric ? (
+          <p className="mt-2 line-clamp-1 text-[9px] uppercase tracking-[0.1em] text-[#82776f]">{displayFabric}</p>
+        ) : null}
         <button
           type="button"
           disabled={outOfStock}
           onClick={() => (needsPick ? setPicking(true) : quickAdd())}
-          className="mt-2 min-h-11 w-full rounded-full border border-brand/30 bg-secondary px-2 py-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-primary backdrop-blur transition group-hover:bg-primary group-hover:text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50 sm:mt-4 sm:py-3 sm:text-[12px] sm:tracking-[0.18em]"
+          className="mt-2 min-h-9 w-full border border-[#d8ccc2] bg-white px-2 py-2 text-[9px] font-medium uppercase tracking-[0.13em] text-[#493b36] transition hover:border-[#762b3b] hover:bg-[#762b3b] hover:text-white disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-10 sm:text-[10px]"
         >
           {outOfStock ? t("soldOut") : needsPick ? t("chooseOptions") : t("addToBag")}
         </button>
