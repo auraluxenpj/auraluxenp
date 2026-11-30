@@ -52,6 +52,16 @@ const COLLECTION_COPY: Record<string, { description: string; descriptionNe: stri
     descriptionNe: "औरलक्स नेपालगञ्जको संग्रहमा उपलब्ध महिलाका ड्रेसहरू हेर्नुहोस्। डिजाइन, फिट, उपलब्धता र मूल्यको जानकारीका लागि प्रत्येक उत्पादनको पृष्ठ खोल्नुहोस्।",
     metaDescription: "Browse women's dresses at Auraluxe Nepalgunj. Explore current designs, product details, availability and prices.",
   },
+  shirt: {
+    description: "Browse women's shirts and short kurtis at Auraluxe Nepalgunj, including printed cotton styles and relaxed shirt silhouettes. Explore the current selection and check each product page for its fabric, available sizes and price.",
+    descriptionNe: "औरलक्स नेपालगञ्जमा महिलाका शर्ट र छोटा कुर्तीहरू हेर्नुहोस्। प्रिन्टेड कपासका शैली र आरामदायी शर्ट डिजाइनहरू उपलब्ध छन्। कपडा, साइज र मूल्यका लागि प्रत्येक उत्पादनको विवरण जाँच गर्नुहोस्।",
+    metaDescription: "Shop women's shirts and short kurtis at Auraluxe Nepalgunj. Explore printed cotton styles, available sizes and prices.",
+  },
+  unstitched: {
+    description: "Explore unstitched suit pieces and dress sets at Auraluxe Nepalgunj, including selected organza, cotton, lawn, bandhani and embellished styles. Review each listing for its included pieces, fabric information and price before ordering.",
+    descriptionNe: "औरलक्स नेपालगञ्जमा अनस्टिच्ड सूट पिस र ड्रेस सेटहरू हेर्नुहोस्। अर्गान्जा, कपास, लन, बाँधनी तथा सजावट भएका शैलीहरूको उपलब्ध चयन हेर्नुहोस्। अर्डर गर्नुअघि समावेश भएका कपडाका टुक्रा, कपडाको विवरण र मूल्य जाँच गर्नुहोस्।",
+    metaDescription: "Shop unstitched suit pieces and dress sets at Auraluxe Nepalgunj. Explore organza, cotton, lawn and festive styles.",
+  },
 };
 
 function fitMetaDescription(value: string): string {
