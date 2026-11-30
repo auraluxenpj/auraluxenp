@@ -38,13 +38,13 @@ export const Route = createFileRoute("/")({
   staleTime: 60_000,
   head: ({ loaderData }) => ({
     meta: [
-      { title: "Auraluxe — Redefine your beauty" },
+      { title: "Women’s Boutique in Nepalgunj | Ethnic Wear | Auraluxe" },
       {
         name: "description",
         content:
-          "Shop hand-finished kurtis, co-ord sets, suits, dresses and party wear from Auraluxe, Nepalgunj. Secure QR or bank transfer payment across Nepal.",
+          "Visit Auraluxe, a women’s fashion boutique in Nepalgunj, for kurtis, kurti sets, sarees, dresses and party wear. Explore current styles online, with delivery across Nepal.",
       },
-      { property: "og:title", content: "Auraluxe — Premium Ladies' Fashion in Nepalgunj" },
+      { property: "og:title", content: "Women’s Boutique in Nepalgunj | Auraluxe" },
       { property: "og:type", content: "website" },
       { property: "og:url", content: "https://www.auraluxe.com.np/" },
       { property: "og:image", content: "https://www.auraluxe.com.np/images/hero-auraluxe.jpg" },
@@ -53,7 +53,7 @@ export const Route = createFileRoute("/")({
       { name: "twitter:image", content: "https://www.auraluxe.com.np/images/hero-auraluxe.jpg" },
       {
         property: "og:description",
-        content: "Hand-finished kurtis, co-ord sets and party wear, designed in Nepalgunj.",
+        content: "Kurtis, kurti sets, sarees, dresses and party wear at Auraluxe, Nepalgunj.",
       },
     ],
     links: (() => {
