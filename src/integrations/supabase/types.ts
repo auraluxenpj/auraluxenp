@@ -775,6 +775,7 @@ export type Database = {
           color: string | null
           created_at: string
           id: string
+          mrp: number
           product_id: string
           size: string | null
           sku: string | null
@@ -784,6 +785,7 @@ export type Database = {
           color?: string | null
           created_at?: string
           id?: string
+          mrp?: number
           product_id: string
           size?: string | null
           sku?: string | null
@@ -793,6 +795,7 @@ export type Database = {
           color?: string | null
           created_at?: string
           id?: string
+          mrp?: number
           product_id?: string
           size?: string | null
           sku?: string | null
