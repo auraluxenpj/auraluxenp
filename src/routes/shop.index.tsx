@@ -113,11 +113,8 @@ function Shop() {
   const selectedComplementaryCategory = Boolean(categoryId && complementaryCategoryIds.has(categoryId));
 
   const filtered = useMemo(() => {
-    // Keep bags, juttis and accessories in their own "Complete the look" section
-    // on the all-products view. Selecting their category still shows them normally.
-    let list = publishedProducts.filter(
-      (product) => selectedComplementaryCategory || !complementaryCategoryIds.has(product.category_id ?? ""),
-    );
+    // The All view includes every published category, including bags, juttis and accessories.
+    let list = [...publishedProducts];
     if (search.category === "sale") {
       list = list.filter(hasDiscount);
     } else if (search.category === "new-arrivals") {
@@ -172,7 +169,7 @@ function Shop() {
         });
     }
     return list;
-  }, [publishedProducts, search, categoryId, categories, complementaryCategoryIds, selectedComplementaryCategory]);
+  }, [publishedProducts, search, categoryId, categories]);
 
   const [limit, setLimit] = useState(PER_PAGE);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
@@ -214,14 +211,14 @@ function Shop() {
   // Keep complementary products available at the bottom of the main catalogue,
   // without duplicating them when a shopper opens their own category.
   const complementaryRecommendations = useMemo(() => {
-    if (selectedComplementaryCategory) return [];
+    if (!search.category || selectedComplementaryCategory) return [];
     return publishedProducts
       .filter((product) =>
         complementaryCategoryIds.has(product.category_id ?? "") &&
         product.stock > 0,
       )
       .slice(0, 4);
-  }, [complementaryCategoryIds, publishedProducts, selectedComplementaryCategory]);
+  }, [complementaryCategoryIds, publishedProducts, search.category, selectedComplementaryCategory]);
 
   // Load the next batch automatically as the shopper scrolls
   useEffect(() => {
@@ -257,13 +254,20 @@ function Shop() {
       </div>
 
       {/* Name-only category navigation */}
-      {!search.category && activeCategories.length > 0 ? (
+      {activeCategories.length > 0 ? (
         <section className="mt-8" aria-label={t("shopCategory")}>
           <div className="mb-4">
             <p className="auraluxe-kicker">{t("exploreEdit")}</p>
             <h2 className="mt-2 font-display text-2xl text-[#422d2a] sm:text-3xl">{t("shopCategory")}</h2>
           </div>
           <nav className="flex flex-wrap gap-2" aria-label={t("shopCategory")}>
+            <Link
+              to="/shop"
+              aria-current={!search.category ? "page" : undefined}
+              className={`inline-flex min-h-11 items-center justify-center rounded-full border px-5 py-2.5 text-sm transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#762b3b] ${!search.category ? "border-[#762b3b] bg-[#762b3b] text-white" : "border-[#e5d8cd] bg-[#fffdf9] text-[#422d2a] hover:border-[#762b3b] hover:bg-[#762b3b] hover:text-white"}`}
+            >
+              {t("all")}
+            </Link>
             {activeCategories.map((category) => (
               <Link
                 key={category.id}
