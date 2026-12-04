@@ -27,7 +27,18 @@ export type StorefrontProduct = Pick<
   | "is_bestseller"
   | "is_published"
   | "created_at"
->;
+> & { mrp: number | null };
+
+type StorefrontProductJoin = Omit<StorefrontProduct, "mrp"> & {
+  product_variants?: { mrp: number | null }[] | null;
+};
+
+function withStorefrontMrp(product: StorefrontProductJoin): StorefrontProduct {
+  const mrp = product.product_variants?.map((variant) => Number(variant.mrp))
+    .find((value) => Number.isFinite(value) && value > 0) ?? null;
+  const { product_variants: _variants, ...storefrontProduct } = product;
+  return { ...storefrontProduct, mrp };
+}
 export type Category = Tables<"categories">;
 export type Banner = Tables<"banners">;
 export type Review = Tables<"reviews">;
@@ -77,12 +88,12 @@ export async function fetchProducts(): Promise<StorefrontProduct[]> {
   const { data, error } = await supabase
     .from("products")
     .select(
-      "id, name, name_ne, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, fabric_ne, description, description_ne, is_new, is_featured, is_bestseller, is_published, created_at",
+      "id, name, name_ne, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, fabric_ne, description, description_ne, is_new, is_featured, is_bestseller, is_published, created_at, product_variants(mrp)",
     )
     .eq("is_published", true)
     .order("created_at", { ascending: false });
 
-  if (!error) return data ?? [];
+  if (!error) return (data ?? []).map((product) => withStorefrontMrp(product as StorefrontProductJoin));
 
   // Keep the English storefront usable while an older database is waiting for
   // the additive bilingual migration. Do not mask unrelated API or network errors.
@@ -95,19 +106,19 @@ export async function fetchProducts(): Promise<StorefrontProduct[]> {
   const legacy = await supabase
     .from("products")
     .select(
-      "id, name, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, description, is_new, is_featured, is_bestseller, is_published, created_at",
+      "id, name, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, description, is_new, is_featured, is_bestseller, is_published, created_at, product_variants(mrp)",
     )
     .eq("is_published", true)
     .order("created_at", { ascending: false });
 
   if (legacy.error) throw legacy.error;
 
-  return (legacy.data ?? []).map((product) => ({
+  return (legacy.data ?? []).map((product) => withStorefrontMrp({
     ...product,
     name_ne: null,
     description_ne: null,
     fabric_ne: null,
-  }));
+  } as StorefrontProductJoin));
 }
 
 export async function fetchAllProducts(): Promise<Product[]> {
@@ -210,7 +221,7 @@ type CollectionJoinRow = {
   sort_order: number;
   storefront_collection_products?: {
     sort_order: number;
-    products: StorefrontProduct | null;
+    products: StorefrontProductJoin | null;
   }[] | null;
 };
 type CollectionQueryResult = {
@@ -228,7 +239,7 @@ export async function fetchStorefrontCollections(): Promise<StorefrontCollection
   const client = supabase as unknown as { from: (table: string) => CollectionQuery };
   const { data, error } = await client
     .from("storefront_collections")
-    .select("id, name, description, sort_order, storefront_collection_products(sort_order, products(id, name, name_ne, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, fabric_ne, description, description_ne, is_new, is_featured, is_bestseller, is_published, created_at))")
+    .select("id, name, description, sort_order, storefront_collection_products(sort_order, products(id, name, name_ne, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, fabric_ne, description, description_ne, is_new, is_featured, is_bestseller, is_published, created_at, product_variants(mrp)))")
     .eq("is_active", true)
     .order("sort_order", { ascending: true });
   if (error) {
@@ -242,7 +253,7 @@ export async function fetchStorefrontCollections(): Promise<StorefrontCollection
     sort_order: collection.sort_order,
     products: (collection.storefront_collection_products ?? [])
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((entry) => entry.products)
+      .map((entry) => entry.products ? withStorefrontMrp(entry.products) : null)
       .filter((product): product is StorefrontProduct => Boolean(product && product.is_published && Number(product.stock) > 0)),
   })).filter((collection) => collection.products.length > 0);
 }

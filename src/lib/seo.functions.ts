@@ -95,7 +95,7 @@ export const getPublicCollectionSeo = createServerFn({ method: "GET" })
 
     const { data: products, error: productsError } = await db
       .from("products")
-      .select("id,name,name_ne,slug,category_id,price,sale_price,stock,sizes,colors,images,fabric,fabric_ne,description,description_ne,is_new,is_featured,is_bestseller,is_published,created_at")
+      .select("id,name,name_ne,slug,category_id,price,sale_price,stock,sizes,colors,images,fabric,fabric_ne,description,description_ne,is_new,is_featured,is_bestseller,is_published,created_at,product_variants(mrp)")
       .eq("category_id", category.id)
       .eq("is_published", true)
       .order("created_at", { ascending: false })
@@ -118,7 +118,11 @@ export const getPublicCollectionSeo = createServerFn({ method: "GET" })
         image_url: category.image_url,
         updated_at: category.updated_at,
       },
-      products: products as import("@/lib/data").StorefrontProduct[],
+      products: (products ?? []).map((product: any) => ({
+        ...product,
+        mrp: product.product_variants?.map((variant: { mrp: number | string | null }) => Number(variant.mrp))
+          .find((value: number) => Number.isFinite(value) && value > 0) ?? null,
+      })) as import("@/lib/data").StorefrontProduct[],
     };
   });
 
