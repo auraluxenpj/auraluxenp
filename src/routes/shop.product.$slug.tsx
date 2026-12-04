@@ -272,7 +272,10 @@ function ProductDetail() {
   const displayDescription = localizedContent(product.description, product.description_ne, language);
   const displayFabric = localizedContent(product.fabric, product.fabric_ne, language);
   const price = effectivePrice(product);
-  const hasDiscount = productHasDiscount(product);
+  const mrp = Number(variants.find((variant) => Number(variant.mrp) > 0)?.mrp);
+  const hasMrp = Number.isFinite(mrp) && mrp > price;
+  const hasDiscount = hasMrp || productHasDiscount(product);
+  const compareAtPrice = hasMrp ? mrp : productHasDiscount(product) ? Number(product.price) : null;
   const realProductImages = productImages(product);
   const baseImages = realProductImages.length ? realProductImages : [productImage(product)];
   const exactVariantImage = variants.find((variant) =>
@@ -401,10 +404,10 @@ function ProductDetail() {
             {hasDiscount ? (
               <>
                 <span className="text-sm text-muted-foreground line-through">
-                  {money(Number(product.price))}
+                  {money(compareAtPrice!)}
                 </span>
                 <span className="text-[11px] uppercase tracking-[0.2em] text-brand">
-                  −{Math.round((1 - price / Number(product.price)) * 100)}%
+                  −{Math.round((1 - price / (compareAtPrice ?? Number(product.price))) * 100)}%
                 </span>
               </>
             ) : null}
