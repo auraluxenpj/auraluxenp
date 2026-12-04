@@ -37,12 +37,15 @@ export function ProductCard({
   const { add, toggleWishlist, isWishlisted } = useCart();
   const price = effectivePrice(product);
   const cardImage = productImages(product)[0] ?? fallbackImage ?? productImage(product);
-  const discounted = hasDiscount(product);
+  const mrp = Number(product.mrp);
+  const hasMrp = Number.isFinite(mrp) && mrp > price;
+  const discounted = hasMrp || hasDiscount(product);
+  const compareAtPrice = hasMrp ? mrp : hasDiscount(product) ? Number(product.price) : null;
   const outOfStock = product.stock <= 0;
   const [picking, setPicking] = useState(false);
   const needsPick = (product.sizes?.length ?? 0) > 1 || (product.colors?.length ?? 0) > 1;
   const badge = product.is_new ? t("newBadge") : product.is_bestseller ? t("bestSellerBadge") : null;
-  const discountPercent = discounted ? Math.round((1 - price / Number(product.price)) * 100) : 0;
+  const discountPercent = compareAtPrice != null ? Math.round((1 - price / compareAtPrice) * 100) : 0;
 
   const quickAdd = () => {
     add({
@@ -118,7 +121,7 @@ export function ProductCard({
           <span className="font-body text-[13px] font-semibold text-[#26211f] sm:text-sm">{money(price)}</span>
           {discounted ? (
             <>
-              <span className="text-[11px] text-[#8b817a] line-through sm:text-xs">{money(Number(product.price))}</span>
+              <span className="text-[11px] text-[#8b817a] line-through sm:text-xs">{money(compareAtPrice!)}</span>
               <span className="rounded-full bg-[#fce8e8] px-2 py-0.5 text-[9px] font-medium text-[#b33a43] sm:text-[10px]">
                 {discountPercent}% OFF
               </span>
