@@ -220,7 +220,7 @@ export async function expireManagementReservations(limit = 500): Promise<number>
 }
 
 export async function readManagementStockBySku(skus: string[]) {
-  if (!Array.isArray(skus) || skus.length < 1 || skus.length > 50) {
+  if (!Array.isArray(skus) || skus.length < 1 || skus.length > 500) {
     throw new Error('Invalid inventory lookup request');
   }
   const config = managementConfig();
