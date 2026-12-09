@@ -37,18 +37,37 @@ export const recommendProducts = createServerFn({ method: "POST" })
     const [{ data: products, error: pErr }, { data: categories }] = await Promise.all([
       db
         .from("products")
-        .select("*")
+        .select("*,product_variants(sku,product_id)")
         .eq("is_published", true)
-        .gt("stock", 0)
         .order("created_at", { ascending: false })
-        .limit(80),
+        .limit(120),
       db.from("categories").select("id, name"),
     ]);
     if (pErr) throw new Error("Could not load the catalog right now.");
     if (!products?.length) return { summary: "Our catalog is being restocked — please check back soon.", picks: [] };
 
+    const { getStorefrontAvailabilityBySku } = await import("./management-inventory.server");
+    const skuList = [...new Set(products.flatMap((product: any) =>
+      (product.product_variants ?? [])
+        .map((variant: { sku?: string | null }) => variant.sku?.trim().toLowerCase())
+        .filter(Boolean),
+    ))] as string[];
+    const inventory = await getStorefrontAvailabilityBySku(skuList);
+    const stockBySku = new Map(inventory.stockBySku.map((row) => [row.sku, row.available]));
+    const liveProducts = products.map((product: any) => ({
+      ...product,
+      stock: inventory.authority === "management"
+        ? (product.product_variants ?? []).reduce(
+            (total: number, variant: { sku?: string | null }) =>
+              total + (stockBySku.get(variant.sku?.trim().toLowerCase() ?? "") ?? 0),
+            0,
+          )
+        : Number(product.stock ?? 0),
+    })).filter((product: any) => Number(product.stock) > 0);
+    if (!liveProducts.length) return { summary: "Our catalog is being restocked — please check back soon.", picks: [] };
+
     const catName = new Map((categories ?? []).map((c) => [c.id, c.name]));
-    const catalog = products.map((p) => ({
+    const catalog = liveProducts.map((p: any) => ({
       id: p.id,
       name: p.name,
       category: p.category_id ? (catName.get(p.category_id) ?? null) : null,
@@ -165,7 +184,10 @@ export const recommendProducts = createServerFn({ method: "POST" })
       throw new Error("The stylist gave an unclear answer — please try rephrasing.");
     }
 
-    const byId = new Map(products.map((p) => [p.id, p]));
+    const byId = new Map(liveProducts.map((p: any) => {
+      const { product_variants: _variants, ...product } = p;
+      return [p.id, product as Product];
+    }));
     const picks: StylistPick[] = (parsed.picks ?? [])
       .filter((pick) => byId.has(pick.product_id))
       .slice(0, 6)
