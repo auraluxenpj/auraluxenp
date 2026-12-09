@@ -90,6 +90,7 @@ export const getPublicCollectionSeo = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => z.string().trim().min(1).max(180).regex(/^[a-z0-9-]+$/i).parse(input))
   .handler(async ({ data: slug }): Promise<PublicSeoCollection | null> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { getStorefrontAvailabilityBySku } = await import("./management-inventory.server");
     const db = supabaseAdmin as any;
     const { data: category, error: categoryError } = await db
       .from("categories")
