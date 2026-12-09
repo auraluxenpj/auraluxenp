@@ -298,7 +298,8 @@ function ProductEditor() {
             data: { productId, images: list(f.images), accessToken },
           });
           if (galleryError) throw galleryError;
-          gallerySyncWarning = gallerySync?.synced === false && gallerySync.reason !== "not_imported";
+          gallerySyncWarning = gallerySync?.synced === false
+            && (!("reason" in gallerySync) || gallerySync.reason !== "not_imported");
         } else {
           gallerySyncWarning = true;
         }
