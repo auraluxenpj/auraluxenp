@@ -37,7 +37,7 @@ jobs:
         run: bun run build
         env:
           VITE_SUPABASE_URL: https://jnzqxmsukrmjwonqklna.supabase.co
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: staging-build-validation-placeholder
 
   deploy-staging:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
