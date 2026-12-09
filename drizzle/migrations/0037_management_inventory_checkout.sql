@@ -4,8 +4,6 @@
 -- Apply only after the Management schema/RPC migration has been reviewed and
 -- deployed, the website binding is configured, and staging tests pass.
 
-begin;
-
 do $management_checkout$
 declare
   v_definition text;
@@ -156,4 +154,3 @@ revoke all on function public.reconcile_expired_management_checkout_orders(integ
 grant execute on function public.reconcile_expired_management_checkout_orders(integer)
   to service_role;
 
-commit;
