@@ -148,9 +148,9 @@ export async function finalizeManagementInventory(input: {
   operationId: string;
   action: 'commit' | 'cancel';
   reference: string;
-}) {
+}): Promise<{ operationId: string; status: 'committed' | 'cancelled' | 'expired'; duplicate: boolean }> {
   const config = managementConfig();
-  return managementRpc('finalize_website_inventory', {
+  const result = await managementRpc('finalize_website_inventory', {
     p_business_id: config.businessId,
     p_external_business_id: config.externalBusinessId,
     p_external_branch_id: config.externalBranchId,
@@ -158,6 +158,22 @@ export async function finalizeManagementInventory(input: {
     p_action: input.action,
     p_reference: input.reference,
   });
+  if (!result || typeof result !== 'object' || !('status' in result)
+      || !('operationId' in result) || typeof result.operationId !== 'string') {
+    throw new Error('Management returned an invalid finalization response');
+  }
+  const status = result.status;
+  if (input.action === 'commit' && status !== 'committed') {
+    throw new Error('Management reservation is no longer valid for order confirmation');
+  }
+  if (input.action === 'cancel' && status !== 'cancelled' && status !== 'expired') {
+    throw new Error('Management reservation could not be cancelled');
+  }
+  return {
+    operationId: result.operationId,
+    status: status as 'committed' | 'cancelled' | 'expired',
+    duplicate: result.duplicate === true,
+  };
 }
 
 export async function getManagementReservationStatus(operationId: string) {
