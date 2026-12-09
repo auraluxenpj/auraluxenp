@@ -98,13 +98,13 @@ jobs:
           GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated, service_role;
           SQL
 
-      - name: Apply the 37 repository migrations to the temporary database
+      - name: Apply the 38 repository migrations to the temporary database
         run: |
           set -euo pipefail
           shopt -s nullglob
           migrations=(drizzle/migrations/[0-9][0-9][0-9][0-9]_*.sql)
-          if [ "${#migrations[@]}" -ne 37 ]; then
-            echo "Expected exactly 37 numbered SQL migrations; found ${#migrations[@]}."
+          if [ "${#migrations[@]}" -ne 38 ]; then
+            echo "Expected exactly 38 numbered SQL migrations; found ${#migrations[@]}."
             exit 1
           fi
           for migration in "${migrations[@]}"; do
@@ -170,7 +170,7 @@ jobs:
               RAISE EXCEPTION 'Service-role inventory sync access must remain available';
             END IF;
             IF public.website_inventory_authority_enabled() IS NOT FALSE THEN
-              RAISE EXCEPTION 'BizSathi authority must remain disabled until cutover approval';
+              RAISE EXCEPTION 'Management authority must remain disabled until cutover approval';
             END IF;
             IF has_function_privilege('anon', 'public.register_website_inventory_proof(uuid,text,text)', 'EXECUTE')
                OR has_function_privilege('authenticated', 'public.register_website_inventory_proof(uuid,text,text)', 'EXECUTE') THEN
@@ -245,7 +245,7 @@ jobs:
               RAISE EXCEPTION 'New catalogue product must remain unpublished with zero local stock';
             END IF;
 
-            PERFORM set_config('app.stock_sync_origin','bizsathi',true);
+            PERFORM set_config('app.stock_sync_origin','management',true);
             UPDATE public.products SET is_published = true, stock = 7
              WHERE bizsathi_product_id = product_id;
             UPDATE public.product_variants SET stock = 5
@@ -314,7 +314,7 @@ jobs:
             SELECT p.id,pv.id INTO first_product,first_variant
               FROM public.products p JOIN public.product_variants pv ON pv.product_id=p.id
              WHERE pv.sku='SYNC-TEST-ONE';
-            PERFORM set_config('app.stock_sync_origin','bizsathi',true);
+            PERFORM set_config('app.stock_sync_origin','management',true);
             UPDATE public.products SET description='Website copy retained',meta_title='Keep this title',stock=7 WHERE id=first_product;
             UPDATE public.product_variants SET stock=5 WHERE id=first_variant;
             payload := jsonb_build_array(jsonb_build_object(
@@ -388,14 +388,14 @@ jobs:
               UPDATE public.product_variants SET stock=stock+1 WHERE id=first_variant;
               RAISE EXCEPTION 'Auraluxe-origin stock edits must be blocked';
             EXCEPTION WHEN raise_exception THEN
-              IF SQLERRM NOT LIKE 'BizSathi is the sole stock authority%' THEN RAISE; END IF;
+              IF SQLERRM NOT LIKE 'Auraluxe Management is the sole stock authority%' THEN RAISE; END IF;
             END;
             UPDATE public.bizsathi_sync_control SET catalogue_enabled=false WHERE id=1;
           END
           $test$;
           SQL
 
-      - name: Verify checkout captures BizSathi identity and enqueues a PII-minimized idempotent event
+      - name: Verify checkout requires Management reservation proof and records the exact SKU
         run: |
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
@@ -403,6 +403,8 @@ jobs:
           DECLARE
             product_id uuid;
             variant_id uuid;
+            operation_id uuid := '44444444-4444-4444-8444-444444444401';
+            ambiguous_operation_id uuid := '44444444-4444-4444-8444-444444444402';
             order_result jsonb;
             duplicate_result jsonb;
             customer jsonb := jsonb_build_object(
@@ -417,7 +419,7 @@ jobs:
               'delivery_notes', null
             );
             items jsonb;
-            checkout_key text := 'integration-checkout-key-0001';
+            checkout_key text := 'management-checkout-key-0001';
           BEGIN
             ALTER TABLE public.payment_settings DISABLE TRIGGER payment_settings_audit_trigger;
             UPDATE public.payment_settings
@@ -427,200 +429,119 @@ jobs:
              WHERE id = 'main';
             ALTER TABLE public.payment_settings ENABLE TRIGGER payment_settings_audit_trigger;
 
-            PERFORM set_config('app.stock_sync_origin','bizsathi',true);
+            PERFORM set_config('app.stock_sync_origin','management',true);
             INSERT INTO public.products (
-              name, slug, price, stock, sizes, colors, images, is_published, bizsathi_product_id
+              name,slug,price,stock,sizes,colors,images,is_published,model_code
             ) VALUES (
-              'Mapped Checkout Test', 'mapped-checkout-test', 1200, 5, ARRAY['M','L'], '{}', '{}', true,
-              '33333333-3333-4333-8333-333333333333'
+              'Management Checkout Test','management-checkout-test',1200,5,ARRAY['M','L'],'{}','{}',true,
+              'MODEL-MANAGEMENT-001'
             ) RETURNING id INTO product_id;
 
             INSERT INTO public.product_variants (
-              product_id, size, color, sku, stock, bizsathi_variant_id, bizsathi_variant_name, bizsathi_model_code
+              product_id,size,color,sku,stock,bizsathi_variant_id,bizsathi_variant_name,bizsathi_model_code
             ) VALUES (
-              product_id, null, null, 'AL-CHECKOUT-TEST-001', 0,
-              '44444444-4444-4444-8444-444444444444', 'Standard', 'MODEL-CHECKOUT-001'
+              product_id,NULL,NULL,'AL-MANAGEMENT-CHECKOUT-001',0,NULL,'Standard','MODEL-MANAGEMENT-001'
             ) RETURNING id INTO variant_id;
 
             items := jsonb_build_array(jsonb_build_object(
-              'product_id', product_id,
-              'size', 'M',
-              'color', null,
-              'quantity', 1
+              'product_id',product_id,'size','M','color',null,'quantity',1
             ));
 
+            UPDATE public.website_inventory_authority SET enabled=true WHERE id=1;
+            PERFORM set_config('request.jwt.claim.role','service_role',true);
+
             BEGIN
-              PERFORM public.place_order('integration-checkout-disabled-0001', 'qr', customer, items, null);
-              RAISE EXCEPTION 'Mapped checkout should remain blocked until reservations are activated';
+              PERFORM public.place_order(
+                'management-checkout-no-proof-0001','qr',customer,items,null,NULL
+              );
+              RAISE EXCEPTION 'Checkout without a Management reservation proof must be rejected';
             EXCEPTION WHEN raise_exception THEN
-              IF SQLERRM NOT LIKE 'Online checkout for this product is paused%' THEN
-                RAISE;
-              END IF;
+              IF SQLERRM NOT LIKE 'Website inventory reservation is required%' THEN RAISE; END IF;
             END;
-            IF EXISTS (SELECT 1 FROM public.orders AS o WHERE o.checkout_key = 'integration-checkout-disabled-0001') THEN
-              RAISE EXCEPTION 'Disabled mapped checkout must not create an order';
-            END IF;
 
-            UPDATE public.bizsathi_checkout_reservation_config SET enabled = true WHERE id = 1;
-
-            order_result := public.place_order(checkout_key, 'qr', customer, items, null);
+            PERFORM public.register_website_inventory_proof(operation_id,'order',checkout_key);
+            order_result := public.place_order(checkout_key,'qr',customer,items,null,operation_id);
             IF order_result->>'duplicate' <> 'false' THEN
-              RAISE EXCEPTION 'First checkout must create a new order';
+              RAISE EXCEPTION 'First Management-backed checkout must create a new order';
             END IF;
 
             IF NOT EXISTS (
               SELECT 1 FROM public.order_items
-               WHERE order_id = (order_result->>'order_id')::uuid
-                 AND bizsathi_product_id = '33333333-3333-4333-8333-333333333333'
-                 AND bizsathi_variant_id = '44444444-4444-4444-8444-444444444444'
-                 AND source_sku = 'AL-CHECKOUT-TEST-001'
+               WHERE order_id=(order_result->>'order_id')::uuid
+                 AND bizsathi_product_id IS NULL
+                 AND bizsathi_variant_id IS NULL
+                 AND source_sku='AL-MANAGEMENT-CHECKOUT-001'
             ) THEN
-              RAISE EXCEPTION 'Checkout line must preserve the verified BizSathi product, variant and SKU';
-            END IF;
-
-            IF (SELECT count(*) FROM public.bizsathi_inventory_outbox
-                 WHERE idempotency_key = 'order-item-created:' ||
-                   (SELECT id::text FROM public.order_items WHERE order_id = (order_result->>'order_id')::uuid)) <> 1 THEN
-              RAISE EXCEPTION 'Mapped checkout line must create one durable outbox event';
+              RAISE EXCEPTION 'New order must store the exact variant SKU and leave legacy BizSathi identity columns NULL';
             END IF;
 
             IF EXISTS (
               SELECT 1 FROM public.bizsathi_inventory_outbox
-               WHERE order_id = (order_result->>'order_id')::uuid
-                 AND (payload ? 'customer_name' OR payload ? 'customer_phone' OR payload ? 'customer_email' OR payload ? 'address')
+               WHERE order_id=(order_result->>'order_id')::uuid
             ) THEN
-              RAISE EXCEPTION 'Inventory outbox must not contain customer personal data';
+              RAISE EXCEPTION 'New Management-backed orders must not enqueue legacy BizSathi stock events';
             END IF;
 
-            duplicate_result := public.place_order(checkout_key, 'qr', customer, items, null);
+            duplicate_result := public.place_order(checkout_key,'qr',customer,items,null,operation_id);
             IF duplicate_result->>'duplicate' <> 'true'
                OR duplicate_result->>'order_id' <> order_result->>'order_id' THEN
-              RAISE EXCEPTION 'Repeated checkout must return the original order';
+              RAISE EXCEPTION 'Repeated Management-backed checkout must return the original order';
             END IF;
 
             INSERT INTO public.product_variants (
-              product_id, size, color, sku, stock, bizsathi_variant_id, bizsathi_variant_name
+              product_id,size,color,sku,stock,bizsathi_variant_id,bizsathi_variant_name,bizsathi_model_code
             ) VALUES (
-              product_id, null, null, 'AL-CHECKOUT-TEST-002', 0,
-              '55555555-5555-4555-8555-555555555555', 'Standard'
+              product_id,NULL,NULL,'AL-MANAGEMENT-CHECKOUT-002',0,NULL,'Second Standard','MODEL-MANAGEMENT-001'
             );
 
+            PERFORM public.register_website_inventory_proof(
+              ambiguous_operation_id,'order','management-checkout-key-0002'
+            );
             BEGIN
-              PERFORM public.place_order('integration-checkout-key-0002', 'qr', customer, items, null);
-              RAISE EXCEPTION 'Ambiguous variant mapping should have rejected checkout';
+              PERFORM public.place_order(
+                'management-checkout-key-0002','qr',customer,items,null,ambiguous_operation_id
+              );
+              RAISE EXCEPTION 'Ambiguous source variant SKU must be rejected';
             EXCEPTION WHEN raise_exception THEN
-              IF SQLERRM NOT LIKE 'Inventory mapping is missing or ambiguous%' THEN
-                RAISE;
-              END IF;
+              IF SQLERRM NOT LIKE 'Variant SKU is missing or ambiguous%' THEN RAISE; END IF;
             END;
 
-            IF EXISTS (SELECT 1 FROM public.orders AS o WHERE o.checkout_key = 'integration-checkout-key-0002') THEN
+            IF EXISTS (
+              SELECT 1 FROM public.orders WHERE checkout_key='management-checkout-key-0002'
+            ) THEN
               RAISE EXCEPTION 'Rejected ambiguous checkout must not leave an order';
             END IF;
-            UPDATE public.bizsathi_checkout_reservation_config SET enabled = false WHERE id = 1;
+
+            UPDATE public.website_inventory_authority SET enabled=false WHERE id=1;
           END
           $test$;
           SQL
 
-      - name: Verify idempotent BizSathi stock events, baseline gating and SKU ordering
+      - name: Verify retired BizSathi stock operations are not browser-accessible
         run: |
           set -euo pipefail
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           DO $test$
-          DECLARE
-            product_id uuid;
-            variant_id uuid;
-            baseline_result jsonb;
-            event_result jsonb;
-            duplicate_result jsonb;
           BEGIN
-            PERFORM set_config('app.stock_sync_origin','bizsathi',true);
-            INSERT INTO public.products (
-              name,slug,price,stock,sizes,colors,images,is_published,bizsathi_product_id
-            ) VALUES (
-              'Stock Event Test','stock-event-test',900,10,ARRAY['S','M'],'{}','{}',false,
-              '66666666-6666-4666-8666-666666666666'
-            ) RETURNING id INTO product_id;
-            INSERT INTO public.product_variants (
-              product_id,size,color,sku,stock,bizsathi_variant_id,bizsathi_variant_name
-            ) VALUES (
-              product_id,NULL,NULL,'AL-STOCK-EVENT-TEST',10,
-              '77777777-7777-4777-8777-777777777777','Standard'
-            ) RETURNING id INTO variant_id;
-
-            INSERT INTO public.bizsathi_stock_baselines(
-              bizsathi_product_id,bizsathi_variant_id,auraluxe_product_id,auraluxe_variant_id,
-              sku,baseline_quantity,bizsathi_ledger_quantity,last_version,verification_reference,verified_by
-            ) VALUES (
-              '66666666-6666-4666-8666-666666666666',
-              '77777777-7777-4777-8777-777777777777',
-              product_id,variant_id,'al-stock-event-test',10,10,0,'isolated physical count test',
-              '00000000-0000-0000-0000-000000000001'
-            );
-
-            BEGIN
-              INSERT INTO public.bizsathi_stock_baselines(
-                bizsathi_product_id,bizsathi_variant_id,auraluxe_product_id,auraluxe_variant_id,
-                sku,baseline_quantity,bizsathi_ledger_quantity,last_version,verification_reference,verified_by
-              ) VALUES (
-                'aaaaaaaa-0000-4000-8000-000000000001',
-                'aaaaaaaa-0000-4000-8000-000000000002',
-                'aaaaaaaa-0000-4000-8000-000000000003',
-                'aaaaaaaa-0000-4000-8000-000000000004',
-                'baseline-mismatch-test',2,3,0,'mismatch must fail',
-                '00000000-0000-0000-0000-000000000001'
-              );
-              RAISE EXCEPTION 'Mismatched physical and ledger baseline must be rejected';
-            EXCEPTION WHEN check_violation THEN
-              NULL;
-            END;
-
-            UPDATE public.bizsathi_sync_control SET stock_enabled=true WHERE id=1;
-            UPDATE public.website_inventory_authority SET enabled=true WHERE id=1;
-            PERFORM set_config('request.jwt.claim.role','service_role',true);
-
-            event_result := public.apply_bizsathi_stock_event(
-              '88888888-8888-4888-8888-888888888888',
-              'stock_movements','99999999-9999-4999-8999-999999999999',
-              '66666666-6666-4666-8666-666666666666',
-              '77777777-7777-4777-8777-777777777777',
-              product_id,variant_id,'AL-STOCK-EVENT-TEST',1,-2,'2026-11-23T09:00:00Z'::timestamptz
-            );
-            IF event_result->>'duplicate' <> 'false'
-               OR (SELECT stock FROM public.products WHERE id=product_id) <> 8
-               OR (SELECT stock FROM public.product_variants WHERE id=variant_id) <> 8 THEN
-              RAISE EXCEPTION 'First stock event must apply one delta to product and mapped variant';
+            IF has_function_privilege('anon','public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,text,integer,integer,timestamptz)','EXECUTE')
+               OR has_function_privilege('authenticated','public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,text,integer,integer,timestamptz)','EXECUTE') THEN
+              RAISE EXCEPTION 'Browser roles must not execute retired BizSathi stock event RPCs';
             END IF;
-
-            duplicate_result := public.apply_bizsathi_stock_event(
-              '88888888-8888-4888-8888-888888888888',
-              'stock_movements','99999999-9999-4999-8999-999999999999',
-              '66666666-6666-4666-8666-666666666666',
-              '77777777-7777-4777-8777-777777777777',
-              product_id,variant_id,'AL-STOCK-EVENT-TEST',1,-2,'2026-11-23T09:00:00Z'::timestamptz
-            );
-            IF duplicate_result->>'duplicate' <> 'true'
-               OR (SELECT stock FROM public.products WHERE id=product_id) <> 8 THEN
-              RAISE EXCEPTION 'Duplicate stock event must not apply twice';
+            IF EXISTS (
+              SELECT 1 FROM pg_trigger
+               WHERE NOT tgisinternal
+                 AND tgname IN (
+                   'order_items_enqueue_bizsathi_event',
+                   'orders_enqueue_bizsathi_state_event',
+                   'auraluxe_bizsathi_publication_outbox'
+                 )
+            ) THEN
+              RAISE EXCEPTION 'Retired BizSathi order/publication outbox triggers must be removed';
             END IF;
-
-            BEGIN
-              PERFORM public.apply_bizsathi_stock_event(
-                'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-                'stock_movements','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-                '66666666-6666-4666-8666-666666666666',
-                '77777777-7777-4777-8777-777777777777',
-                product_id,variant_id,'AL-STOCK-EVENT-TEST',3,-1,'2026-11-23T09:05:00Z'::timestamptz
-              );
-              RAISE EXCEPTION 'Out-of-order stock event must be rejected';
-            EXCEPTION WHEN raise_exception THEN
-              IF SQLERRM NOT LIKE 'Out-of-order stock event%' THEN RAISE; END IF;
-            END;
-            IF (SELECT count(*) FROM public.bizsathi_stock_events WHERE bizsathi_variant_id='77777777-7777-4777-8777-777777777777' AND occurred_at='2026-11-23T09:00:00Z'::timestamptz) <> 1 THEN
-              RAISE EXCEPTION 'Only one immutable stock event should be recorded';
+            IF NOT has_function_privilege('service_role',
+              'public.register_website_inventory_proof(uuid,text,text)','EXECUTE') THEN
+              RAISE EXCEPTION 'Server must retain permission to register reservation proofs';
             END IF;
-            UPDATE public.bizsathi_sync_control SET stock_enabled=false WHERE id=1;
-            UPDATE public.website_inventory_authority SET enabled=false WHERE id=1;
           END
           $test$;
           SQL
