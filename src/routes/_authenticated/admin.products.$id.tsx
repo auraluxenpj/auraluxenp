@@ -88,6 +88,15 @@ function ProductEditor() {
   const [saving, setSaving] = useState(false);
   const [skuSuffix, setSkuSuffix] = useState("");
   const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: fetchCategories });
+  const inventoryAuthority = useQuery({
+    queryKey: ["inventory-authority"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("website_inventory_authority_enabled");
+      if (error) throw error;
+      return data === true;
+    },
+  });
+  const managementOwnsStock = inventoryAuthority.data !== false;
   const { data: product } = useQuery({
     queryKey: ["admin", "product", id],
     enabled: !isNew,
@@ -195,7 +204,8 @@ function ProductEditor() {
     if (!sku) { toast.error("SKU is required"); return; }
     const parsed = schema.safeParse({
       name: f.name, slug: f.slug, price: Number(f.price),
-      sale_price: f.sale_price === "" ? null : Number(f.sale_price), stock: Number(f.stock),
+      sale_price: f.sale_price === "" ? null : Number(f.sale_price),
+      stock: managementOwnsStock ? (isNew ? 0 : Number(product?.stock ?? f.stock)) : Number(f.stock),
     });
     if (!parsed.success) { toast.error(parsed.error.issues[0]?.message ?? "Check the form"); return; }
     const baseRow = {
@@ -214,13 +224,16 @@ function ProductEditor() {
       fabric_ne: f.fabric_ne.trim() || null,
     };
     // With per-size tracking on, the overall stock is always the sum of the sizes.
-    if (trackBySize) {
+    if (trackBySize && !managementOwnsStock) {
       const total = list(f.sizes).reduce(
         (n, s) => n + (Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0)),
         0,
       );
       baseRow.stock = total;
       row.stock = total;
+    } else if (managementOwnsStock) {
+      baseRow.stock = isNew ? 0 : Number(product?.stock ?? 0);
+      row.stock = baseRow.stock;
     }
     setSaving(true);
     let saveResult = isNew
@@ -241,71 +254,44 @@ function ProductEditor() {
       return;
     }
     const productId = isNew ? saved.id : id;
-    const { error: clearError } = await supabase
-      .from("product_variants")
-      .delete()
-      .eq("product_id", productId)
-      .not("size", "is", null);
-    if (clearError) { setSaving(false); toast.error(clearError.message); return; }
-    if (trackBySize) {
-      const sizes = list(f.sizes);
-      if (sizes.length) {
-        const { error: variantError } = await supabase.from("product_variants").insert(
-          sizes.map((s) => ({
-            product_id: productId,
-            size: s,
-            color: null,
-            stock: Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0),
-          })),
-        );
+    // Once Management is authoritative, existing variant identities and stock
+    // are never deleted or rewritten from this legacy website editor.
+    if (!managementOwnsStock || isNew) {
+      const { error: clearError } = await supabase
+        .from("product_variants")
+        .delete()
+        .eq("product_id", productId)
+        .not("size", "is", null);
+      if (clearError) { setSaving(false); toast.error(clearError.message); return; }
+      if (trackBySize) {
+        const sizes = list(f.sizes);
+        if (sizes.length) {
+          const { error: variantError } = await supabase.from("product_variants").insert(
+            sizes.map((s) => ({
+              product_id: productId,
+              size: s,
+              color: null,
+              stock: managementOwnsStock ? 0 : Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0),
+            })),
+          );
+          if (variantError) { setSaving(false); toast.error(variantError.message); return; }
+        }
+      } else if (isNew && managementOwnsStock) {
+        const { error: variantError } = await supabase.from("product_variants").insert({
+          product_id: productId,
+          sku,
+          size: null,
+          color: null,
+          stock: 0,
+        });
         if (variantError) { setSaving(false); toast.error(variantError.message); return; }
       }
     }
-    let nameSyncWarning = false;
-    let imageSyncWarning = false;
-    const primaryImageUrl = list(f.images)[0] ?? null;
-    if (!isNew && product?.bizsathi_product_id) {
-      try {
-        const { data: authData } = await supabase.auth.getSession();
-        const accessToken = authData.session?.access_token;
-        if (!accessToken) {
-          imageSyncWarning = true;
-        } else {
-          const syncResponse = await fetch("/api/public/bizsathi-product-image", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ product_id: productId, image_url: primaryImageUrl }),
-          });
-          const syncResult = await syncResponse.json().catch(() => null) as { ok?: boolean; synced?: boolean } | null;
-          imageSyncWarning = !syncResponse.ok || syncResult?.ok !== true || syncResult.synced !== true;
-        }
-      } catch {
-        imageSyncWarning = true;
-      }
-    }
-    if (!isNew && product?.bizsathi_product_id && product.name !== f.name.trim()) {
-      try {
-        const { data: authData } = await supabase.auth.getSession();
-        const accessToken = authData.session?.access_token;
-        if (!accessToken) {
-          nameSyncWarning = true;
-        } else {
-          const syncResponse = await fetch("/api/public/bizsathi-product-name", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ product_id: productId, name: f.name.trim() }),
-          });
-          const syncResult = await syncResponse.json().catch(() => null) as { ok?: boolean; synced?: boolean } | null;
-          nameSyncWarning = !syncResponse.ok || syncResult?.ok !== true || syncResult.synced !== true;
-        }
-      } catch {
-        nameSyncWarning = true;
-      }
-    }
     setSaving(false);
-    toast.success(isNew ? "Product created — it's on the shop now" : "Product saved");
-    if (nameSyncWarning) toast.warning("Auraluxe saved the product, but BizSathi name sync needs a retry.");
-    if (imageSyncWarning) toast.warning("Auraluxe saved the photo, but BizSathi image sync needs a retry.");
+    toast.success(isNew ? "Product created with zero opening stock. Add stock in Auraluxe Management after its catalogue mapping is approved." : "Product saved");
+    if (managementOwnsStock && !isNew) {
+      toast.info("Stock and existing variant quantities were left unchanged. Manage them in Auraluxe Management.");
+    }
     qc.invalidateQueries();
     navigate({ to: "/admin/products" });
   }
