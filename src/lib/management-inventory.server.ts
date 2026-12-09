@@ -219,6 +219,29 @@ export async function expireManagementReservations(limit = 500): Promise<number>
   return result;
 }
 
+export async function syncManagementProductGallery(websiteProductId: string, images: string[]) {
+  const businessId = '67580a14-9363-4deb-a35d-2fae62556ddd';
+  const { data: profile, error: profileError } = await supabaseAdmin
+    .schema('auraluxe_mgmt')
+    .from('website_product_storefront_profiles')
+    .select('id')
+    .eq('business_id', businessId)
+    .eq('website_product_id', websiteProductId)
+    .maybeSingle();
+  if (profileError) throw new Error('Could not verify the Management storefront profile');
+  if (!profile) return { synced: false, reason: 'not_imported' as const };
+
+  const { data, error } = await supabaseAdmin
+    .schema('auraluxe_mgmt')
+    .rpc('sync_website_product_gallery', {
+      p_business_id: businessId,
+      p_website_product_id: websiteProductId,
+      p_images: images,
+    });
+  if (error) throw new Error('Could not sync the shared product gallery to Management');
+  return data as { synced: boolean; unchanged?: boolean; galleryReferences?: number };
+}
+
 export async function managementInventoryAuthorityEnabled(): Promise<boolean> {
   const { data, error } = await supabaseAdmin.rpc('website_inventory_authority_enabled');
   if (error) throw new Error('Could not verify the inventory authority setting');
