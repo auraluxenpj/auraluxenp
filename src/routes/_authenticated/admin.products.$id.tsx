@@ -408,12 +408,18 @@ function ProductEditor() {
                 <p className="break-words text-sm font-medium">AL-{skuPrefix || "CAT"}-{skuSuffix.trim().toUpperCase() || "…"}</p>
               </> : <p className="break-words text-sm font-medium">{f.sku || "—"} <span className="text-xs text-muted-foreground">(preserved)</span></p>}
             </fieldset>
-            <label className={label + " block"}>Stock{trackBySize ? (
-              <input type="number" min={0} className={input} disabled value={managementOwnsStock ? Number(product?.stock ?? 0) : list(f.sizes).reduce((n, s) => n + (Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0)), 0)} />
+            <label className={label + " block"}>Stock{managementOwnsStock ? (
+              <div className={input + " flex items-center"}>{isNew ? "0 — add opening stock in Management" : "Managed in Auraluxe Management"}</div>
+            ) : trackBySize ? (
+              <input type="number" min={0} className={input} disabled value={list(f.sizes).reduce((n, s) => n + (Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0)), 0)} />
             ) : (
-              <input type="number" min={0} className={input} value={f.stock} disabled={managementOwnsStock} onChange={(e) => set("stock", e.target.value)} />
+              <input type="number" min={0} className={input} value={f.stock} onChange={(e) => set("stock", e.target.value)} />
             )}</label>
-            <label className={label + " block"}>Low-stock warning at<input type="number" min={0} className={input} value={f.low_stock_threshold} disabled={managementOwnsStock} onChange={(e) => set("low_stock_threshold", e.target.value)} /></label>
+            <label className={label + " block"}>Low-stock warning at{managementOwnsStock ? (
+              <div className={input + " flex items-center"}>Reorder level managed in Management</div>
+            ) : (
+              <input type="number" min={0} className={input} value={f.low_stock_threshold} onChange={(e) => set("low_stock_threshold", e.target.value)} />
+            )}</label>
             {managementOwnsStock ? <p className="text-xs leading-relaxed text-muted-foreground">Stock and reorder levels are managed in Auraluxe Management. Existing quantities are read-only here.</p> : null}
           </div>
           <div className="space-y-3 rounded-2xl border border-border bg-card p-5">
@@ -435,14 +441,17 @@ function ProductEditor() {
                     list(f.sizes).map((s) => (
                       <div key={s} className="flex items-center gap-3">
                         <span className="w-14 shrink-0 text-[11px] uppercase tracking-[0.15em] text-muted-foreground">{s}</span>
-                        <input
-                          type="number"
-                          min={0}
-                          className={input}
-                          disabled={managementOwnsStock}
-                          value={sizeStock[s] ?? "0"}
-                          onChange={(e) => setSizeStock((p) => ({ ...p, [s]: e.target.value }))}
-                        />
+                        {managementOwnsStock ? (
+                          <span className="text-xs text-muted-foreground">{isNew ? "0 initial stock" : "Managed in Management"}</span>
+                        ) : (
+                          <input
+                            type="number"
+                            min={0}
+                            className={input}
+                            value={sizeStock[s] ?? "0"}
+                            onChange={(e) => setSizeStock((p) => ({ ...p, [s]: e.target.value }))}
+                          />
+                        )}
                       </div>
                     ))
                   )}
