@@ -328,7 +328,7 @@ function ProductEditor() {
           </label>
           <p className="text-xs leading-relaxed text-muted-foreground">{PHOTO_DISCLAIMER}</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className={label}>Model code (optional)<input className={input} value={f.model_code} maxLength={64} onChange={(e) => set("model_code", e.target.value)} /></label>
+            <label className={label}>Model code (optional)<input className={input} value={f.model_code} maxLength={64} disabled={managementOwnsStock && !isNew} onChange={(e) => set("model_code", e.target.value)} /></label>
             <label className={label}>Fabric (English)<input className={input} value={f.fabric} onChange={(e) => { set("fabric", e.target.value); setFabricNeTouched(false); set("fabric_ne", ""); }} /></label>
             <label className={label}>Fabric (नेपाली)<input className={input} value={f.fabric_ne} onChange={(e) => { setFabricNeTouched(true); set("fabric_ne", e.target.value); }} placeholder="कपडाको प्रकार" /></label>
             <label className={label}>Category
@@ -337,8 +337,8 @@ function ProductEditor() {
                 {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </label>
-            <label className={label}>Sizes (comma separated)<input className={input} value={f.sizes} onChange={(e) => set("sizes", e.target.value)} /></label>
-            <label className={label}>Colours (comma separated)<input className={input} value={f.colors} onChange={(e) => set("colors", e.target.value)} /></label>
+            <label className={label}>Sizes (comma separated)<input className={input} value={f.sizes} disabled={managementOwnsStock && !isNew} onChange={(e) => set("sizes", e.target.value)} /></label>
+            <label className={label}>Colours (comma separated)<input className={input} value={f.colors} disabled={managementOwnsStock && !isNew} onChange={(e) => set("colors", e.target.value)} /></label>
           </div>
           <div className={label + " block"}>Photos
             <div className="mt-1">
@@ -388,19 +388,21 @@ function ProductEditor() {
               </> : <p className="break-words text-sm font-medium">{f.sku || "—"} <span className="text-xs text-muted-foreground">(preserved)</span></p>}
             </fieldset>
             <label className={label + " block"}>Stock{trackBySize ? (
-              <input type="number" min={0} className={input} disabled value={list(f.sizes).reduce((n, s) => n + (Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0)), 0)} />
+              <input type="number" min={0} className={input} disabled value={managementOwnsStock ? Number(product?.stock ?? 0) : list(f.sizes).reduce((n, s) => n + (Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0)), 0)} />
             ) : (
-              <input type="number" min={0} className={input} value={f.stock} onChange={(e) => set("stock", e.target.value)} />
+              <input type="number" min={0} className={input} value={f.stock} disabled={managementOwnsStock} onChange={(e) => set("stock", e.target.value)} />
             )}</label>
-            <label className={label + " block"}>Low-stock warning at<input type="number" min={0} className={input} value={f.low_stock_threshold} onChange={(e) => set("low_stock_threshold", e.target.value)} /></label>
+            <label className={label + " block"}>Low-stock warning at<input type="number" min={0} className={input} value={f.low_stock_threshold} disabled={managementOwnsStock} onChange={(e) => set("low_stock_threshold", e.target.value)} /></label>
+            {managementOwnsStock ? <p className="text-xs leading-relaxed text-muted-foreground">Stock and reorder levels are managed in Auraluxe Management. Existing quantities are read-only here.</p> : null}
           </div>
           <div className="space-y-3 rounded-2xl border border-border bg-card p-5">
             <label className="flex items-center gap-3 text-sm">
                 <input
                   type="checkbox"
                   checked={trackBySize}
+                  disabled={managementOwnsStock && !isNew}
                   onChange={(e) => setTrackBySize(e.target.checked)}
-                  className="size-4 accent-primary"
+                  className="size-4 accent-primary disabled:opacity-50"
                 />
                 Track stock for each size
               </label>
@@ -416,6 +418,7 @@ function ProductEditor() {
                           type="number"
                           min={0}
                           className={input}
+                          disabled={managementOwnsStock}
                           value={sizeStock[s] ?? "0"}
                           onChange={(e) => setSizeStock((p) => ({ ...p, [s]: e.target.value }))}
                         />
