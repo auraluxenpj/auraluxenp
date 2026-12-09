@@ -213,7 +213,7 @@ function ReturnForm({ o }: { o: Order }) {
           })),
         },
       });
-      toast.success("Return accepted by BizSathi and order marked returned");
+      toast.success("Return accepted by Auraluxe Management and order marked returned");
       qc.invalidateQueries({ queryKey: ["admin", "orders"] });
       setReviewing(false);
     } catch (error) {
