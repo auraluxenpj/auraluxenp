@@ -37,8 +37,7 @@ export const Route = createFileRoute('/api/public/auraluxe-size-catalogue')({
       const rows: SizeRow[] = [];
       for (let offset = 0; ; offset += 1000) {
         const page = await db.from('products')
-          .select('id,sizes,bizsathi_product_id')
-          .not('bizsathi_product_id', 'is', null)
+          .select('id,sizes')
           .order('id', { ascending: true })
           .range(offset, offset + 999);
         if (page.error || !page.data) {
