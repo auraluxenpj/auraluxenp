@@ -547,8 +547,14 @@ jobs:
             ) THEN
               RAISE EXCEPTION 'Retired BizSathi order/publication outbox triggers must be removed';
             END IF;
-            IF NOT has_function_privilege('service_role',
-              'public.register_website_inventory_proof(uuid,text,text)','EXECUTE') THEN
+            IF NOT EXISTS (
+              SELECT 1
+                FROM pg_proc p
+                JOIN pg_namespace n ON n.oid=p.pronamespace
+               WHERE n.nspname='public'
+                 AND p.proname='register_website_inventory_proof'
+                 AND has_function_privilege('service_role',p.oid,'EXECUTE')
+            ) THEN
               RAISE EXCEPTION 'Server must retain permission to register reservation proofs';
             END IF;
           END
