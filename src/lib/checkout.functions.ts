@@ -104,6 +104,23 @@ export const placeOrder = createServerFn({ method: "POST" })
       if (reservation.status === "expired" || reservation.status === "cancelled") {
         throw new Error("This checkout reservation has expired or was cancelled. Start a fresh checkout attempt.");
       }
+      if (reservation.status === "committed") {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const existing = await supabaseAdmin.from("orders")
+          .select("id,order_number,total,payment_method,inventory_operation_id")
+          .eq("checkout_key", data.checkoutKey)
+          .maybeSingle();
+        if (existing.error || !existing.data || existing.data.inventory_operation_id !== inventoryOperationId) {
+          throw new Error("Management has already committed this checkout reservation, but its website order could not be verified. Contact the store before retrying.");
+        }
+        return {
+          order_id: existing.data.id,
+          order_number: existing.data.order_number,
+          total: Number(existing.data.total),
+          payment_method: existing.data.payment_method,
+          duplicate: true,
+        };
+      }
       try {
         await registerWebsiteInventoryProof(inventoryOperationId, "order", data.checkoutKey);
       } catch (proofError) {
