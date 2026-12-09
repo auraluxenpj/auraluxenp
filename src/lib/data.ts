@@ -303,14 +303,24 @@ export async function fetchStorefrontCollections(): Promise<StorefrontCollection
     if (error.code === "42P01" || error.code === "PGRST205") return [];
     throw error;
   }
-  return (data ?? []).map((collection) => ({
+  const collections = data ?? [];
+  const uniqueProducts = [...new Map(
+    collections.flatMap((collection) =>
+      (collection.storefront_collection_products ?? [])
+        .map((entry) => entry.products)
+        .filter((product): product is StorefrontProductJoin => Boolean(product)),
+    ).map((product) => [product.id, product]),
+  ).values()];
+  const managedProducts = await applyManagementStock(uniqueProducts);
+  const productById = new Map(managedProducts.map((product) => [product.id, withStorefrontMrp(product)]));
+  return collections.map((collection) => ({
     id: collection.id,
     name: collection.name,
     description: collection.description,
     sort_order: collection.sort_order,
     products: (collection.storefront_collection_products ?? [])
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((entry) => entry.products ? withStorefrontMrp(entry.products) : null)
+      .map((entry) => entry.products ? productById.get(entry.products.id) ?? null : null)
       .filter((product): product is StorefrontProduct => Boolean(product && product.is_published && Number(product.stock) > 0)),
   })).filter((collection) => collection.products.length > 0);
 }
