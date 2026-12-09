@@ -58,4 +58,27 @@ export default {
       });
     }
   },
+  async scheduled(
+    _controller: { scheduledTime: number; cron: string },
+    _env: unknown,
+    ctx: { waitUntil: (promise: Promise<unknown>) => void },
+  ) {
+    ctx.waitUntil((async () => {
+      try {
+        const {
+          expireManagementReservations,
+          reconcileExpiredCheckoutOrders,
+        } = await import("./lib/management-inventory.server");
+        const expired = await expireManagementReservations(500);
+        const reconciled = await reconcileExpiredCheckoutOrders();
+        console.log("Management inventory recovery completed", {
+          expired,
+          processed: reconciled.processed,
+          cancelledPendingOrders: reconciled.cancelledPendingOrders,
+        });
+      } catch (error) {
+        console.error("Management inventory recovery failed", error);
+      }
+    })());
+  },
 };
