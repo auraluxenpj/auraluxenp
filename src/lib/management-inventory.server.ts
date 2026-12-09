@@ -219,6 +219,12 @@ export async function expireManagementReservations(limit = 500): Promise<number>
   return result;
 }
 
+export async function managementInventoryAuthorityEnabled(): Promise<boolean> {
+  const { data, error } = await supabaseAdmin.rpc('website_inventory_authority_enabled');
+  if (error) throw new Error('Could not verify the inventory authority setting');
+  return data === true;
+}
+
 export async function readManagementStockBySku(skus: string[]) {
   if (!Array.isArray(skus) || skus.length < 1 || skus.length > 500) {
     throw new Error('Invalid inventory lookup request');
