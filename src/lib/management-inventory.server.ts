@@ -256,6 +256,23 @@ export async function cancelWebsiteInventoryProof(operationId: string): Promise<
   if (error) throw new Error('Could not cancel Management inventory reservation proof');
 }
 
+export async function reconcileExpiredCheckoutOrders(): Promise<{
+  processed: number;
+  cancelledPendingOrders: number;
+}> {
+  const { data, error } = await supabaseAdmin.rpc('reconcile_expired_management_checkout_orders', {
+    p_limit: 500,
+  });
+  if (error || !data || typeof data !== 'object') {
+    throw new Error('Could not reconcile expired Management checkout reservations');
+  }
+  const result = data as { processed?: unknown; cancelledPendingOrders?: unknown };
+  return {
+    processed: typeof result.processed === 'number' ? result.processed : 0,
+    cancelledPendingOrders: typeof result.cancelledPendingOrders === 'number' ? result.cancelledPendingOrders : 0,
+  };
+}
+
 export async function deriveInventoryOperationId(key: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     'SHA-256',
