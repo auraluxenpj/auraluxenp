@@ -8,10 +8,10 @@ const inputSchema = z.object({
   accessToken: z.string().min(20).max(4096),
 });
 
-function isSharedProductImageUrl(value: string) {
+function isSharedProductImageUrl(value: string, allowedOrigin: string) {
   try {
     const url = new URL(value);
-    return url.origin === "https://jsshaoucrjorbyuzagdr.supabase.co"
+    return url.origin === allowedOrigin
       && (
         url.pathname.startsWith("/storage/v1/object/public/product-images/")
         || url.pathname.startsWith("/storage/v1/object/sign/product-images/")
@@ -31,11 +31,12 @@ function isSharedProductImageUrl(value: string) {
 export const syncWebsiteProductGallery = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => inputSchema.parse(input))
   .handler(async ({ data }) => {
-    if (data.images.some((image) => !isSharedProductImageUrl(image))) {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const allowedOrigin = new URL(supabaseAdmin.supabaseUrl).origin;
+    if (data.images.some((image) => !isSharedProductImageUrl(image, allowedOrigin))) {
       throw new Error("Every gallery image must come from the shared product-images Storage bucket.");
     }
 
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: userData, error: userError } = await supabaseAdmin.auth.getUser(data.accessToken);
     if (userError || !userData.user) throw new Error("Administrator authentication is required.");
 
