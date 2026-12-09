@@ -21,10 +21,9 @@ export const getStorefrontInventoryBySku = createServerFn({ method: 'POST' })
   .inputValidator((input: unknown) => skuListSchema.parse(input))
   .handler(async ({ data }): Promise<StorefrontInventorySnapshot> => {
     const skus = [...new Set(data.map((sku) => sku.trim().toLowerCase()))];
-    if (skus.length === 0) return { authority: 'website', stockBySku: [] };
-
     const enabled = await managementInventoryAuthorityEnabled();
     if (!enabled) return { authority: 'website', stockBySku: [] };
+    if (skus.length === 0) return { authority: 'management', stockBySku: [] };
 
     const rows = await readManagementStockBySku(skus);
     return {
