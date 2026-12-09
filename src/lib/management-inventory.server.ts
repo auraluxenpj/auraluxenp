@@ -260,7 +260,13 @@ export async function reconcileExpiredCheckoutOrders(): Promise<{
   processed: number;
   cancelledPendingOrders: number;
 }> {
-  const { data, error } = await supabaseAdmin.rpc('reconcile_expired_management_checkout_orders', {
+  const admin = supabaseAdmin as unknown as {
+    rpc: (name: string, args?: Record<string, unknown>) => Promise<{
+      data: unknown;
+      error: { message: string } | null;
+    }>;
+  };
+  const { data, error } = await admin.rpc('reconcile_expired_management_checkout_orders', {
     p_limit: 500,
   });
   if (error || !data || typeof data !== 'object') {
