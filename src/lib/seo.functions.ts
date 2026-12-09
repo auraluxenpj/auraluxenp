@@ -1,7 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import type { Product } from "@/lib/data";
-import { getStorefrontInventoryBySku } from "./storefront-inventory.functions";
 
 export type PublicSeoProduct = Product & {
   categories: { name: string; slug: string } | null;
@@ -11,6 +10,7 @@ export const getPublicProductSeo = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => z.string().trim().min(1).max(180).parse(input))
   .handler(async ({ data: slug }): Promise<PublicSeoProduct | null> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { getStorefrontAvailabilityBySku } = await import("./management-inventory.server");
     const { data, error } = await (supabaseAdmin as any)
       .from("products")
       .select(
@@ -32,7 +32,7 @@ export const getPublicProductSeo = createServerFn({ method: "GET" })
       .eq("product_id", data.id);
     if (variantsError) throw new Error("Product availability is temporarily unavailable");
     const skuList = [...new Set((variants ?? []).map((variant: { sku?: string | null }) => variant.sku?.trim().toLowerCase()).filter(Boolean))] as string[];
-    const inventory = await getStorefrontInventoryBySku({ data: skuList });
+    const inventory = await getStorefrontAvailabilityBySku(skuList);
     const managedStock = inventory.authority === "management"
       ? inventory.stockBySku.reduce((total, row) => total + row.available, 0)
       : Number(data.stock ?? 0);
@@ -123,7 +123,7 @@ export const getPublicCollectionSeo = createServerFn({ method: "GET" })
         .map((variant: { sku?: string | null }) => variant.sku?.trim().toLowerCase())
         .filter(Boolean),
     ))] as string[];
-    const inventory = await getStorefrontInventoryBySku({ data: skuList });
+    const inventory = await getStorefrontAvailabilityBySku(skuList);
     const stockBySku = new Map(inventory.stockBySku.map((row) => [row.sku, row.available]));
 
     return {
