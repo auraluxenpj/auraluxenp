@@ -326,7 +326,7 @@ function ProductEditor() {
         <h1 className="font-display text-3xl">{isNew ? "Add product" : "Edit product"}</h1>
         <div className="flex gap-2">
           {!isNew && f.slug ? <Link to="/shop/product/$slug" params={{ slug: f.slug }} target="_blank" className="rounded-full border border-border px-4 py-2.5 text-sm">View on shop</Link> : null}
-          <Button type="submit" disabled={saving} className="rounded-full px-6">{saving ? "Saving…" : "Save"}</Button>
+          <Button type="submit" disabled={saving || (!isNew && !product)} className="rounded-full px-6">{saving ? "Saving…" : "Save"}</Button>
         </div>
       </div>
 
