@@ -84,10 +84,7 @@ jobs:
       - name: Verify unauthenticated and authenticated read-only probe
         run: |
           set -euo pipefail
-          SUBDOMAIN="$(curl --fail --silent --show-error \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            "https://api.cloudflare.com/client/v4/accounts/${ACCOUNT_ID}/workers/subdomain" | jq -er '.result.subdomain')"
-          PREVIEW_URL="https://auraluxenp-staging.${SUBDOMAIN}.workers.dev"
+          PREVIEW_URL="https://auraluxenp-staging.auraluxe-nepalgunj.workers.dev"
           UNAUTH_STATUS="$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
             "${PREVIEW_URL}/api/public/bizsathi-inventory-auth")"
           test "$UNAUTH_STATUS" = "401"
