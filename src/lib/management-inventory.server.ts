@@ -115,9 +115,13 @@ export async function reserveManagementInventory(input: {
   operationId: string;
   reference: string;
   items: ManagementInventoryLine[];
-}) {
+}): Promise<{
+  operationId: string;
+  status: 'reserved' | 'committed' | 'cancelled' | 'expired';
+  duplicate: boolean;
+}> {
   const config = managementConfig();
-  return managementRpc('reserve_website_inventory', {
+  const result = await managementRpc('reserve_website_inventory', {
     p_business_id: config.businessId,
     p_external_business_id: config.externalBusinessId,
     p_external_branch_id: config.externalBranchId,
@@ -125,6 +129,19 @@ export async function reserveManagementInventory(input: {
     p_reference: input.reference,
     p_items: input.items,
   });
+  if (!result || typeof result !== 'object' || !('operationId' in result)
+      || !('status' in result) || typeof result.operationId !== 'string') {
+    throw new Error('Management returned an invalid reservation response');
+  }
+  const status = result.status;
+  if (!['reserved', 'committed', 'cancelled', 'expired'].includes(String(status))) {
+    throw new Error('Management returned an unknown reservation state');
+  }
+  return {
+    operationId: result.operationId,
+    status: status as 'reserved' | 'committed' | 'cancelled' | 'expired',
+    duplicate: result.duplicate === true,
+  };
 }
 
 export async function finalizeManagementInventory(input: {
