@@ -43,8 +43,6 @@ async function applyManagementStock<T extends {
       .map((variant) => variant.sku?.trim().toLowerCase())
       .filter((sku): sku is string => Boolean(sku)),
   ))];
-  if (skus.length === 0) return products;
-
   const inventory = await getStorefrontInventoryBySku({ data: skus });
   if (inventory.authority !== "management") return products;
 
@@ -192,7 +190,6 @@ export async function fetchVariantsForProduct(productId: string): Promise<Produc
   if (error) throw error;
   const variants = data ?? [];
   const skus = [...new Set(variants.map((variant) => variant.sku?.trim().toLowerCase()).filter((sku): sku is string => Boolean(sku)))];
-  if (skus.length === 0) return variants;
   const managed = await getStorefrontInventoryBySku({ data: skus });
   if (managed.authority !== "management") return variants;
   const stockBySku = new Map(managed.stockBySku.map((row) => [row.sku, row.available]));
