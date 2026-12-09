@@ -507,7 +507,7 @@ jobs:
             END;
 
             IF EXISTS (
-              SELECT 1 FROM public.orders WHERE checkout_key='management-checkout-key-0002'
+              SELECT 1 FROM public.orders o WHERE o.checkout_key='management-checkout-key-0002'
             ) THEN
               RAISE EXCEPTION 'Rejected ambiguous checkout must not leave an order';
             END IF;
