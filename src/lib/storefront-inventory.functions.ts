@@ -21,16 +21,27 @@ export const getStorefrontInventoryBySku = createServerFn({ method: 'POST' })
   .inputValidator((input: unknown) => skuListSchema.parse(input))
   .handler(async ({ data }): Promise<StorefrontInventorySnapshot> => {
     const skus = [...new Set(data.map((sku) => sku.trim().toLowerCase()))];
-    const enabled = await managementInventoryAuthorityEnabled();
+    let enabled = false;
+    try {
+      enabled = await managementInventoryAuthorityEnabled();
+    } catch (error) {
+      console.error('Could not read inventory authority; failing closed', error);
+      return { authority: 'management', stockBySku: [] };
+    }
     if (!enabled) return { authority: 'website', stockBySku: [] };
     if (skus.length === 0) return { authority: 'management', stockBySku: [] };
 
-    const rows = await readManagementStockBySku(skus);
-    return {
-      authority: 'management',
-      stockBySku: rows.map((row) => ({
-        sku: row.sku.trim().toLowerCase(),
-        available: row.status === 'available' ? Math.max(0, row.available) : 0,
-      })),
-    };
+    try {
+      const rows = await readManagementStockBySku(skus);
+      return {
+        authority: 'management',
+        stockBySku: rows.map((row) => ({
+          sku: row.sku.trim().toLowerCase(),
+          available: row.status === 'available' ? Math.max(0, row.available) : 0,
+        })),
+      };
+    } catch (error) {
+      console.error('Management stock read failed; failing closed', error);
+      return { authority: 'management', stockBySku: [] };
+    }
   });
