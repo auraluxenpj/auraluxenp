@@ -1,7 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
 import { createClient } from "@supabase/supabase-js";
 import { getRequestHeader } from '@tanstack/react-start/server';
-import { callBizSathiInventory, deriveInventoryOperationId } from './bizsathi-inventory.server';
+import {
+  acceptManagementInventoryReturn,
+  deriveInventoryOperationId,
+  finalizeManagementInventory,
+  getManagementReservationStatus,
+} from './management-inventory.server';
 import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
 
@@ -74,7 +79,7 @@ export const updateOrderStatus = createServerFn({ method: 'POST' })
       global: { headers: authHeader ? { Authorization: authHeader } : {} },
     });
     // Authorize before any cross-system stock mutation. RLS on the later
-    // orders UPDATE is not sufficient: BizSathi must never be committed or
+    // orders UPDATE is not sufficient: Auraluxe Management must never be committed or
     // cancelled for a customer who can only read their own order.
     const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : '';
     if (!bearerToken) throw new Error('Administrator access required');
@@ -110,27 +115,27 @@ export const updateOrderStatus = createServerFn({ method: 'POST' })
       throw new Error('A pending order must be confirmed or cancelled before fulfilment status can advance.');
     }
     if (authorityEnabled === true && !order.inventory_operation_id && order.status === 'pending') {
-      throw new Error('This pre-integration order needs stock reconciliation in BizSathi before its status can change.');
+      throw new Error('This pre-integration order needs stock reconciliation in Auraluxe Management before its status can change.');
     }
     if (order.inventory_operation_id && data.status === 'returned') {
-      throw new Error('Process the returned stock in BizSathi before marking this order as returned.');
+      throw new Error('Process the returned stock in Auraluxe Management before marking this order as returned.');
     }
     if (order.inventory_operation_id && (data.status === 'confirmed' || data.status === 'cancelled')) {
       const action = data.status === 'confirmed' ? 'commit' : 'cancel';
       try {
-        await callBizSathiInventory({
+        await callAuraluxe ManagementInventory({
           action,
           operationId: order.inventory_operation_id,
           reference: order.id,
         });
       } catch {
-        const status = await callBizSathiInventory({
+        const status = await callAuraluxe ManagementInventory({
           action: 'status',
           operationId: order.inventory_operation_id,
         }).catch(() => null);
         const expected = data.status === 'confirmed' ? 'committed' : 'cancelled';
         if (!status || !('status' in status) || status.status !== expected) {
-          throw new Error('BizSathi could not confirm the inventory operation. The order status was not changed.');
+          throw new Error('Auraluxe Management could not confirm the inventory operation. The order status was not changed.');
         }
       }
     }
@@ -200,7 +205,7 @@ export const acceptOrderReturn = createServerFn({ method: 'POST' })
       throw new Error('Only delivered orders can be returned');
     }
     if (!order.inventory_operation_id) {
-      throw new Error('This order has no verified BizSathi reservation. Reconcile it before accepting a return.');
+      throw new Error('This order has no verified Auraluxe Management reservation. Reconcile it before accepting a return.');
     }
 
     const listDb = client as unknown as {
@@ -239,7 +244,7 @@ async function submitReturn(
     }
     if (input.quantity === 0) continue;
     const sku = line.source_sku?.trim();
-    if (!sku) throw new Error('A returned item has no verified BizSathi SKU. Resolve its mapping before accepting the return.');
+    if (!sku) throw new Error('A returned item has no verified Auraluxe Management SKU. Resolve its mapping before accepting the return.');
     const current = totals.get(sku) ?? { quantity: 0, restockQuantity: 0 };
     current.quantity += input.quantity;
     current.restockQuantity += input.restockQuantity;
@@ -249,19 +254,22 @@ async function submitReturn(
     throw new Error('Return request contains an item that does not belong to this order');
   }
   if (totals.size === 0) throw new Error('Enter at least one returned item');
-  const operationId = await deriveInventoryOperationId(`auraluxe:return:${order.id}`);
-  await callBizSathiInventory({
-    action: 'accept_return',
-    operationId,
-    reservationId: order.inventory_operation_id,
-    reference: order.id,
-    items: [...totals.entries()].map(([sku, quantities]) => ({
+  const returnItems = [...totals.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([sku, quantities]) => ({
       sku,
       quantity: quantities.quantity,
       restockQuantity: quantities.restockQuantity,
-    })),
+    }));
+  const returnFingerprint = JSON.stringify(returnItems);
+  const operationId = await deriveInventoryOperationId(`auraluxe:return:${order.id}:${returnFingerprint}`);
+  await acceptManagementInventoryReturn({
+    returnId: operationId,
+    reservationId: order.inventory_operation_id,
+    reference: operationId,
+    items: returnItems,
   });
   const { error: updateError } = await db.from('orders').update({ status: 'returned' }).eq('id', order.id);
-  if (updateError) throw new Error('BizSathi accepted the return, but the website order status could not be updated. Retry the same return quantities to complete reconciliation.');
+  if (updateError) throw new Error('Auraluxe Management accepted the return, but the website order status could not be updated. Retry the same return quantities to complete reconciliation.');
   return { success: true };
 }
