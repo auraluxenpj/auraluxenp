@@ -34,7 +34,7 @@ jobs:
           src/lib/pos.functions.ts
           src/server.ts
           src/routes/_authenticated/admin.orders.tsx
-          src/routes/_authenticated/admin.products.$id.tsx
+          'src/routes/_authenticated/admin.products.$id.tsx'
           src/routes/_authenticated/admin.inventory.tsx
           src/routes/_authenticated/admin.inventory-health.tsx
           src/routes/api.public.inventory-sync.ts
