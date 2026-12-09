@@ -65,6 +65,10 @@ export default {
   ) {
     ctx.waitUntil((async () => {
       try {
+        if (process.env["SUPABASE_URL"] !== "https://jsshaoucrjorbyuzagdr.supabase.co") {
+          console.log("Management inventory recovery skipped outside the production Supabase project.");
+          return;
+        }
         const {
           expireManagementReservations,
           reconcileExpiredCheckoutOrders,
