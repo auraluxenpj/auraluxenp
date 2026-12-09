@@ -4,15 +4,39 @@ import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
 import type { Json } from '@/integrations/supabase/types';
 import type { PosCatalog, PosReceipt, PosCustomer } from './pos';
 import {
-  callBizSathiInventory,
   cancelWebsiteInventoryProof,
+  finalizeManagementInventory,
+  getManagementReservationStatus,
+  readManagementStockBySku,
   registerWebsiteInventoryProof,
-} from './bizsathi-inventory.server';
+  reserveManagementInventory,
+  resolveManagementInventoryLines,
+} from './management-inventory.server';
 export const getPosCatalog = createServerFn({ method:'GET' }).middleware([requireSupabaseAuth]).handler(async ({context}) => {
   const { data, error } = await context.supabase.rpc('get_pos_catalog'); if (error) throw new Error(error.message);
   const { data: authority, error: authorityError } = await context.supabase.rpc('website_inventory_authority_enabled');
   if (authorityError) throw new Error('Could not verify inventory authority');
-  return { ...(data as unknown as PosCatalog), inventoryAuthorityEnabled: authority === true };
+  const catalog = data as unknown as PosCatalog;
+  if (authority !== true) return { ...catalog, inventoryAuthorityEnabled: false };
+  const skuList = [...new Set(catalog.variants.map((variant) => variant.sku?.trim().toLowerCase()).filter((sku): sku is string => !!sku))];
+  const stockRows: Awaited<ReturnType<typeof readManagementStockBySku>> = [];
+  for (let offset = 0; offset < skuList.length; offset += 50) {
+    stockRows.push(...await readManagementStockBySku(skuList.slice(offset, offset + 50)));
+  }
+  const stockBySku = new Map(stockRows.map((row) => [row.sku.trim().toLowerCase(), row.status === 'available' ? row.available : 0]));
+  const variants = catalog.variants.map((variant) => ({
+    ...variant,
+    stock: stockBySku.get(variant.sku?.trim().toLowerCase() ?? '') ?? 0,
+  }));
+  const stockByProduct = new Map<string, number>();
+  for (const variant of variants) {
+    stockByProduct.set(variant.product_id, (stockByProduct.get(variant.product_id) ?? 0) + variant.stock);
+  }
+  const products = catalog.products.map((product) => ({
+    ...product,
+    stock: stockByProduct.get(product.id) ?? 0,
+  }));
+  return { ...catalog, products, variants, inventoryAuthorityEnabled: true };
 });
 export const getPosCustomers = createServerFn({method:'GET'}).middleware([requireSupabaseAuth]).handler(async ({context}) => {
   const {data,error}=await context.supabase.rpc('get_pos_customer_balances');if(error)throw new Error(error.message);return data as unknown as PosCustomer[];
@@ -49,11 +73,11 @@ export const completePosSale = createServerFn({method:'POST'}).middleware([requi
     if(lookupError) throw new Error('POS sale status is uncertain. Check the sales ledger before retrying.');
     if(existing){
       if(existing.inventory_operation_id){
-        const status=await callBizSathiInventory({action:'status',operationId:existing.inventory_operation_id}).catch(()=>null);
-        if(status&&'status' in status&&status.status==='reserved'){
-          await callBizSathiInventory({action:'commit',operationId:existing.inventory_operation_id,reference:`POS-${data.request_key}-CONFIRMED`});
-        }else if(!status||!('status' in status)||status.status!=='committed'){
-          throw new Error('Existing POS sale has an unresolved BizSathi stock operation. It remains held for reconciliation.');
+        const status=await getManagementReservationStatus(existing.inventory_operation_id).catch(()=>null);
+        if(status?.status==='reserved'){
+          await finalizeManagementInventory({action:'commit',operationId:existing.inventory_operation_id,reference:`POS-${data.request_key}-CONFIRMED`});
+        }else if(!status||status.status!=='committed'){
+          throw new Error('Existing POS sale has an unresolved Auraluxe Management stock operation. It remains held for reconciliation.');
         }
       }
       return existing.receipt as unknown as PosReceipt;
@@ -62,25 +86,23 @@ export const completePosSale = createServerFn({method:'POST'}).middleware([requi
 
   let reserved=false;
   if(enabled===true){
-    const productIds=[...new Set(data.items.map(item=>item.product_id))];
-    const {data:products,error:skuError}=await context.supabase.from('products').select('id,sku').in('id',productIds);
-    if(skuError||!products||products.length!==productIds.length) throw new Error('Could not verify POS product SKUs');
-    const skuByProduct=new Map(products.map(product=>[product.id,product.sku?.trim().toLowerCase()??'']));
-    const quantities=new Map<string,number>(); const skuOwners=new Map<string,string>();
-    for(const item of data.items){
-      const sku=skuByProduct.get(item.product_id)??'';
-      if(!sku) throw new Error('A POS item is missing its SKU. Map it in BizSathi before selling.');
-      const owner=skuOwners.get(sku);
-      if(owner&&owner!==item.product_id) throw new Error('Two POS products share the same SKU. Sale paused for SKU review.');
-      skuOwners.set(sku,item.product_id); quantities.set(sku,(quantities.get(sku)??0)+item.quantity);
+    const reservationItems=await resolveManagementInventoryLines(data.items.map(item=>({
+      productId:item.product_id,size:item.size,color:item.color,quantity:item.quantity,
+    })));
+    const reservation=await reserveManagementInventory({
+      operationId:data.request_key,
+      reference:`POS-${data.request_key}`,
+      items:reservationItems,
+    });
+    if(reservation.operationId!==data.request_key || reservation.status==='cancelled' || reservation.status==='expired'){
+      throw new Error('This POS request key has already been used by a closed or different Management reservation. Start a new sale attempt.');
     }
-    await callBizSathiInventory({action:'reserve',operationId:data.request_key,reference:`POS-${data.request_key}`,items:[...quantities].map(([sku,quantity])=>({sku,quantity}))});
     try{
       await registerWebsiteInventoryProof(data.request_key,'pos',data.request_key);
       reserved=true;
     }catch(error){
       try{
-        await callBizSathiInventory({action:'cancel',operationId:data.request_key,reference:`POS-${data.request_key}-CANCELLED`});
+        await finalizeManagementInventory({action:'cancel',operationId:data.request_key,reference:`POS-${data.request_key}-CANCELLED`});
       }catch{
         throw new Error('The POS reservation was created but could not be released after setup failed. It remains held for reconciliation.');
       }
@@ -100,13 +122,13 @@ export const completePosSale = createServerFn({method:'POST'}).middleware([requi
       }else{
         if(!existing){
           try{
-            await callBizSathiInventory({action:'cancel',operationId:data.request_key,reference:`POS-${data.request_key}-CANCELLED`});
+            await finalizeManagementInventory({action:'cancel',operationId:data.request_key,reference:`POS-${data.request_key}-CANCELLED`});
             await cancelWebsiteInventoryProof(data.request_key);
           }catch{
             throw new Error('POS sale failed, but the inventory reservation could not be released. It remains reserved for review.');
           }
         }else{
-          await callBizSathiInventory({action:'cancel',operationId:data.request_key,reference:`POS-${data.request_key}-CANCELLED`});
+          await finalizeManagementInventory({action:'cancel',operationId:data.request_key,reference:`POS-${data.request_key}-CANCELLED`});
           await cancelWebsiteInventoryProof(data.request_key);
           return existing.receipt as unknown as PosReceipt;
         }
@@ -118,15 +140,20 @@ export const completePosSale = createServerFn({method:'POST'}).middleware([requi
   }
   if(reserved){
     try{
-      await callBizSathiInventory({action:'commit',operationId:data.request_key,reference:`POS-${data.request_key}-CONFIRMED`});
+      await finalizeManagementInventory({action:'commit',operationId:data.request_key,reference:`POS-${data.request_key}-CONFIRMED`});
     }catch{
-      const status=await callBizSathiInventory({action:'status',operationId:data.request_key}).catch(()=>null);
-      if(status&&'status' in status&&status.status==='reserved'){
-        await callBizSathiInventory({action:'commit',operationId:data.request_key,reference:`POS-${data.request_key}-CONFIRMED`}).catch(()=>undefined);
+      const status=await getManagementReservationStatus(data.request_key).catch(()=>null);
+      if(status?.status==='reserved'){
+        await finalizeManagementInventory({
+          action:'commit',
+          operationId:data.request_key,
+          reference:`POS-${data.request_key}-CONFIRMED`,
+        }).catch(()=>undefined);
       }
-      const verified=await callBizSathiInventory({action:'status',operationId:data.request_key}).catch(()=>null);
-      if(!verified||!('status' in verified)||verified.status!=='committed'){
-        throw new Error('POS sale was saved, but BizSathi stock commit is pending. Retry this same sale; do not create a new sale.');
+      const verified=await getManagementReservationStatus(data.request_key).catch(()=>null);
+      if(!verified||verified.status!=='committed'){
+        throw new Error('POS sale was saved, but Auraluxe Management stock commit is pending. Retry this same sale; do not create a new sale.');
+      }
       }
     }
   }
