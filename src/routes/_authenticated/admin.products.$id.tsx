@@ -9,6 +9,7 @@ import { ImageUploader } from "@/components/admin/ImageUploader";
 import { Button } from "@/components/ui/button";
 import { WomensSizeGuide } from "@/components/site/WomensSizeGuide";
 import { buildCategoryProductSku, categorySkuPrefix, PHOTO_DISCLAIMER, splitProductSku } from "@/lib/product-information";
+import { syncWebsiteProductGallery } from "@/lib/management-gallery.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/products/$id")({
   head: ({ params }) => ({ meta: [
@@ -287,8 +288,27 @@ function ProductEditor() {
         if (variantError) { setSaving(false); toast.error(variantError.message); return; }
       }
     }
+    let gallerySyncWarning = false;
+    if (!isNew) {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData.session?.access_token;
+        if (accessToken) {
+          const { data: gallerySync, error: galleryError } = await syncWebsiteProductGallery({
+            data: { productId, images: list(f.images), accessToken },
+          });
+          if (galleryError) throw galleryError;
+          gallerySyncWarning = gallerySync?.synced === false && gallerySync.reason !== "not_imported";
+        } else {
+          gallerySyncWarning = true;
+        }
+      } catch {
+        gallerySyncWarning = true;
+      }
+    }
     setSaving(false);
     toast.success(isNew ? "Product created with zero opening stock. Add stock in Auraluxe Management after its catalogue mapping is approved." : "Product saved");
+    if (gallerySyncWarning) toast.warning("The product was saved, but its Management gallery could not be synchronized. Please retry the image save.");
     if (managementOwnsStock && !isNew) {
       toast.info("Stock and existing variant quantities were left unchanged. Manage them in Auraluxe Management.");
     }
