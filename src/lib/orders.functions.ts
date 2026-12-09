@@ -123,18 +123,17 @@ export const updateOrderStatus = createServerFn({ method: 'POST' })
     if (order.inventory_operation_id && (data.status === 'confirmed' || data.status === 'cancelled')) {
       const action = data.status === 'confirmed' ? 'commit' : 'cancel';
       try {
-        await callAuraluxe ManagementInventory({
+        await finalizeManagementInventory({
           action,
           operationId: order.inventory_operation_id,
-          reference: order.id,
+          reference: `order:${order.id}:${data.status}`,
         });
       } catch {
-        const status = await callAuraluxe ManagementInventory({
-          action: 'status',
-          operationId: order.inventory_operation_id,
-        }).catch(() => null);
-        const expected = data.status === 'confirmed' ? 'committed' : 'cancelled';
-        if (!status || !('status' in status) || status.status !== expected) {
+        const status = await getManagementReservationStatus(order.inventory_operation_id).catch(() => null);
+        const expected = data.status === 'confirmed'
+          ? ['committed']
+          : ['cancelled', 'expired'];
+        if (!status || !expected.includes(status.status)) {
           throw new Error('Auraluxe Management could not confirm the inventory operation. The order status was not changed.');
         }
       }
