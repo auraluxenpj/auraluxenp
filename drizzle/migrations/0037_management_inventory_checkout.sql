@@ -17,6 +17,81 @@ $legacy_gate$;
     v_bizsathi_checkout_enabled := true;
   END IF;
 $legacy_config$;
+  v_legacy_variant_block text := $legacy_variant$
+    -- Capture a verified BizSathi variant identity at the point of sale.
+    -- A mapped product with zero or multiple size/colour matches is rejected;
+    -- it must never create an ambiguous stock event.
+    v_bizsathi_product_id := v_product.bizsathi_product_id;
+    v_bizsathi_variant_id := null;
+    v_bizsathi_sku := null;
+    IF v_bizsathi_product_id IS NOT NULL THEN
+      SELECT count(*) INTO v_mapped_variant_count
+        FROM public.product_variants pv
+       WHERE pv.product_id = v_product.id
+         AND pv.bizsathi_variant_id IS NOT NULL
+         AND pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
+         AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), '');
+      IF v_mapped_variant_count = 0 THEN
+        SELECT count(*) INTO v_mapped_variant_count
+          FROM public.product_variants pv
+         WHERE pv.product_id = v_product.id
+           AND pv.bizsathi_variant_id IS NOT NULL
+           AND pv.size IS NULL AND pv.color IS NULL;
+      END IF;
+      IF v_mapped_variant_count <> 1 THEN
+        RAISE EXCEPTION 'Inventory mapping is missing or ambiguous for %; please contact the store', v_product.name;
+      END IF;
+      SELECT pv.bizsathi_variant_id, pv.sku
+        INTO v_bizsathi_variant_id, v_bizsathi_sku
+        FROM public.product_variants pv
+       WHERE pv.product_id = v_product.id
+         AND pv.bizsathi_variant_id IS NOT NULL
+         AND (
+           (pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
+            AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), ''))
+           OR (pv.size IS NULL AND pv.color IS NULL)
+         )
+       ORDER BY CASE WHEN pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
+                       AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), '')
+                     THEN 0 ELSE 1 END
+       LIMIT 1;
+    END IF;
+$legacy_variant$;
+  v_management_variant_block text := $management_variant$
+    -- Capture the exact storefront variant SKU used by the Management
+    -- reservation. Legacy BizSathi identity columns remain in the order schema
+    -- for historical records but are left NULL on new orders.
+    v_source_sku := null;
+    SELECT count(*) INTO v_mapped_variant_count
+      FROM public.product_variants pv
+     WHERE pv.product_id = v_product.id
+       AND nullif(btrim(pv.sku),'') IS NOT NULL
+       AND pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
+       AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), '');
+    IF v_mapped_variant_count = 0 THEN
+      SELECT count(*) INTO v_mapped_variant_count
+        FROM public.product_variants pv
+       WHERE pv.product_id = v_product.id
+         AND nullif(btrim(pv.sku),'') IS NOT NULL
+         AND pv.size IS NULL AND pv.color IS NULL;
+    END IF;
+    IF v_mapped_variant_count <> 1 THEN
+      RAISE EXCEPTION 'Variant SKU is missing or ambiguous for %; please contact the store', v_product.name;
+    END IF;
+    SELECT pv.sku INTO v_source_sku
+      FROM public.product_variants pv
+     WHERE pv.product_id = v_product.id
+       AND nullif(btrim(pv.sku),'') IS NOT NULL
+       AND (
+         (pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
+          AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), ''))
+         OR (pv.size IS NULL AND pv.color IS NULL)
+       )
+     ORDER BY CASE WHEN pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
+                       AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), '')
+                   THEN 0 ELSE 1 END
+     LIMIT 1;
+$management_variant$;
 begin
   if to_regprocedure('public.place_order(text,text,jsonb,jsonb,text,uuid)') is null then
     raise exception 'Expected six-argument place_order RPC was not found; refusing an unsafe checkout patch';
@@ -29,6 +104,22 @@ begin
     raise exception 'Expected BizSathi product checkout guard was not found; refusing an unsafe checkout patch';
   end if;
   v_definition:=replace(v_definition,v_legacy_product_gate,'');
+
+  if position(v_legacy_variant_block in v_definition)=0 then
+    raise exception 'Expected legacy variant identity block was not found; refusing an unsafe checkout patch';
+  end if;
+  v_definition:=replace(v_definition,v_legacy_variant_block,v_management_variant_block);
+
+  v_definition:=replace(v_definition,
+    '  v_bizsathi_product_id uuid;' || chr(10) ||
+    '  v_bizsathi_variant_id uuid;' || chr(10) ||
+    '  v_bizsathi_sku text;' || chr(10) ||
+    '  v_mapped_variant_count integer;',
+    '  v_source_sku text;' || chr(10) ||
+    '  v_mapped_variant_count integer;');
+  v_definition:=replace(v_definition,
+    'v_bizsathi_product_id, v_bizsathi_variant_id, v_bizsathi_sku',
+    'NULL, NULL, v_source_sku');
 
   if position(v_legacy_config_gate in v_definition)>0 then
     v_definition:=replace(v_definition,v_legacy_config_gate,'');
