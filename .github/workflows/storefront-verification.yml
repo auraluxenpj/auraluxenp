@@ -25,6 +25,9 @@ jobs:
         run: >-
           bunx eslint
           src/lib/management-inventory.server.ts
+          src/lib/storefront-inventory.functions.ts
+          src/lib/data.ts
+          src/lib/seo.functions.ts
           src/lib/checkout.functions.ts
           src/lib/orders.functions.ts
           src/lib/pos.functions.ts
