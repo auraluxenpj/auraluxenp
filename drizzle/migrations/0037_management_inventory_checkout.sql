@@ -169,8 +169,8 @@ language plpgsql
 set search_path='public'
 as $stock_guard$
 begin
-  if current_setting('app.stock_sync_origin',true)='bizsathi' then
-    raise exception 'The retired BizSathi stock writer is disabled.';
+  if current_setting('app.stock_sync_origin',true)='management' then
+    return new;
   end if;
   if tg_op='INSERT' and coalesce(new.stock,0)=0 then return new; end if;
   if tg_op='UPDATE' and new.stock is not distinct from old.stock then return new; end if;
