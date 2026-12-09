@@ -54,6 +54,7 @@ $management_checkout$;
 -- outbox events for newly created order items and order state transitions.
 drop trigger if exists order_items_enqueue_bizsathi_event on public.order_items;
 drop trigger if exists orders_enqueue_bizsathi_state_event on public.orders;
+drop trigger if exists auraluxe_bizsathi_publication_outbox on public.products;
 
 -- Retain the stock-write guards, but make their ownership/error text accurate.
 -- Direct website stock edits remain blocked while the Management authority
