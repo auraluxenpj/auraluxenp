@@ -1,0 +1,225 @@
+import { supabaseAdmin } from '@/integrations/supabase/client.server';
+
+const MANAGEMENT_BUSINESS_ID = '67580a14-9363-4deb-a35d-2fae62556ddd';
+
+type RpcError = { message: string; code?: string } | null;
+type RpcResult = { data: unknown; error: RpcError };
+type RpcClient = {
+  rpc: (name: string, args?: Record<string, unknown>) => Promise<RpcResult>;
+};
+type ManagementSchemaClient = {
+  schema: (name: string) => RpcClient;
+};
+
+function managementConfig() {
+  const externalBusinessId = process.env['AURALUXE_WEBSITE_EXTERNAL_BUSINESS_ID'] ?? '';
+  const externalBranchId = process.env['AURALUXE_WEBSITE_EXTERNAL_BRANCH_ID'] ?? '';
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (!uuid.test(externalBusinessId) || !uuid.test(externalBranchId)) {
+    throw new Error('Auraluxe Management website binding is not configured');
+  }
+  return {
+    businessId: MANAGEMENT_BUSINESS_ID,
+    externalBusinessId,
+    externalBranchId,
+  };
+}
+
+function managementRpcClient(): RpcClient {
+  const client = supabaseAdmin as unknown as ManagementSchemaClient;
+  return client.schema('auraluxe_mgmt');
+}
+
+async function managementRpc(name: string, args: Record<string, unknown>): Promise<unknown> {
+  const { data, error } = await managementRpcClient().rpc(name, args);
+  if (error) {
+    // Do not expose SQL internals or service configuration to the storefront.
+    throw new Error(error.code === '23514'
+      ? 'Management stock or product validation failed'
+      : 'Auraluxe Management inventory service could not complete the request');
+  }
+  return data;
+}
+
+export type InventoryLineInput = {
+  productId: string;
+  size: string | null;
+  color: string | null;
+  quantity: number;
+};
+
+export type ManagementInventoryLine = { sku: string; quantity: number };
+
+function normalized(value: string | null | undefined) {
+  return (value ?? '').trim().toLocaleLowerCase('en');
+}
+
+/**
+ * Resolve a cart/POS line to its exact website product_variants SKU.
+ * A single unsized/uncoloured variant may represent product-level size/colour
+ * choices. When multiple variant rows exist, an exact size+colour match is
+ * mandatory; ambiguity fails closed.
+ */
+export async function resolveManagementInventoryLines(
+  items: InventoryLineInput[],
+): Promise<ManagementInventoryLine[]> {
+  if (!Array.isArray(items) || items.length < 1 || items.length > 100) {
+    throw new Error('Invalid inventory item list');
+  }
+  const productIds = [...new Set(items.map((item) => item.productId))];
+  const { data, error } = await supabaseAdmin
+    .from('product_variants')
+    .select('id,product_id,size,color,sku')
+    .in('product_id', productIds);
+  if (error || !data) throw new Error('Could not verify website product variants');
+
+  const byProduct = new Map<string, typeof data>();
+  for (const variant of data) {
+    const rows = byProduct.get(variant.product_id) ?? [];
+    rows.push(variant);
+    byProduct.set(variant.product_id, rows);
+  }
+
+  const totals = new Map<string, number>();
+  const skuOwners = new Map<string, string>();
+  for (const item of items) {
+    const variants = byProduct.get(item.productId) ?? [];
+    const exact = variants.filter((variant) =>
+      normalized(variant.size) === normalized(item.size)
+      && normalized(variant.color) === normalized(item.color));
+    const generic = variants.length === 1
+      && !variants[0]?.size
+      && !variants[0]?.color
+      ? variants
+      : [];
+    const matches = exact.length === 1 ? exact : exact.length === 0 ? generic : [];
+    if (matches.length !== 1) {
+      throw new Error('The selected size or colour does not resolve to one inventory SKU');
+    }
+    const sku = matches[0]?.sku?.trim().toLowerCase() ?? '';
+    if (!sku) throw new Error('A product variant is missing its SKU; checkout is paused for catalogue review');
+    const owner = skuOwners.get(sku);
+    if (owner && owner !== item.productId) {
+      throw new Error('Two website products share an inventory SKU; checkout is paused for catalogue review');
+    }
+    skuOwners.set(sku, item.productId);
+    totals.set(sku, (totals.get(sku) ?? 0) + item.quantity);
+  }
+
+  return [...totals.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([sku, quantity]) => ({ sku, quantity }));
+}
+
+export async function reserveManagementInventory(input: {
+  operationId: string;
+  reference: string;
+  items: ManagementInventoryLine[];
+}) {
+  const config = managementConfig();
+  return managementRpc('reserve_website_inventory', {
+    p_business_id: config.businessId,
+    p_external_business_id: config.externalBusinessId,
+    p_external_branch_id: config.externalBranchId,
+    p_operation_id: input.operationId,
+    p_reference: input.reference,
+    p_items: input.items,
+  });
+}
+
+export async function finalizeManagementInventory(input: {
+  operationId: string;
+  action: 'commit' | 'cancel';
+  reference: string;
+}) {
+  const config = managementConfig();
+  return managementRpc('finalize_website_inventory', {
+    p_business_id: config.businessId,
+    p_external_business_id: config.externalBusinessId,
+    p_external_branch_id: config.externalBranchId,
+    p_operation_id: input.operationId,
+    p_action: input.action,
+    p_reference: input.reference,
+  });
+}
+
+export async function getManagementReservationStatus(operationId: string) {
+  const config = managementConfig();
+  return managementRpc('get_website_inventory_reservation_status', {
+    p_business_id: config.businessId,
+    p_external_business_id: config.externalBusinessId,
+    p_external_branch_id: config.externalBranchId,
+    p_operation_id: operationId,
+  }) as Promise<{
+    operationId: string;
+    status: 'reserved' | 'committed' | 'cancelled' | 'expired' | 'not_found';
+    expiresAt?: string;
+  }>;
+}
+
+export async function acceptManagementInventoryReturn(input: {
+  returnId: string;
+  reservationId: string;
+  reference: string;
+  items: Array<{ sku: string; quantity: number; restockQuantity: number }>;
+}) {
+  const config = managementConfig();
+  return managementRpc('accept_website_inventory_return', {
+    p_business_id: config.businessId,
+    p_external_business_id: config.externalBusinessId,
+    p_external_branch_id: config.externalBranchId,
+    p_return_id: input.returnId,
+    p_reservation_id: input.reservationId,
+    p_reference: input.reference,
+    p_items: input.items,
+  });
+}
+
+export async function readManagementStockBySku(skus: string[]) {
+  if (!Array.isArray(skus) || skus.length < 1 || skus.length > 50) {
+    throw new Error('Invalid inventory lookup request');
+  }
+  const config = managementConfig();
+  return managementRpc('read_website_stock_by_sku', {
+    p_business_id: config.businessId,
+    p_skus: skus,
+  }) as Promise<Array<{
+    sku: string;
+    status: 'unmapped' | 'inactive' | 'balance_missing' | 'out_of_stock' | 'available';
+    on_hand: number;
+    reserved: number;
+    available: number;
+  }>>;
+}
+
+export async function registerWebsiteInventoryProof(
+  operationId: string,
+  sourceType: 'order' | 'pos',
+  sourceKey: string,
+): Promise<void> {
+  const { error } = await supabaseAdmin.rpc('register_website_inventory_proof', {
+    _operation_id: operationId,
+    _source_type: sourceType,
+    _source_key: sourceKey,
+  });
+  if (error) throw new Error('Could not register Management inventory reservation proof');
+}
+
+export async function cancelWebsiteInventoryProof(operationId: string): Promise<void> {
+  const { error } = await supabaseAdmin.rpc('cancel_website_inventory_proof', {
+    _operation_id: operationId,
+  });
+  if (error) throw new Error('Could not cancel Management inventory reservation proof');
+}
+
+export async function deriveInventoryOperationId(key: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode(`auraluxe:management-inventory:${key}`),
+  );
+  const bytes = new Uint8Array(digest).slice(0, 16);
+  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50;
+  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
+  const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
