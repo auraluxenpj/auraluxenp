@@ -26,6 +26,7 @@ jobs:
           bunx eslint
           src/lib/management-inventory.server.ts
           src/lib/storefront-inventory.functions.ts
+          src/lib/management-gallery.functions.ts
           src/lib/data.ts
           src/lib/seo.functions.ts
           src/lib/checkout.functions.ts
@@ -33,6 +34,8 @@ jobs:
           src/lib/pos.functions.ts
           src/server.ts
           src/routes/_authenticated/admin.orders.tsx
+          src/routes/_authenticated/admin.products.$id.tsx
+          src/routes/_authenticated/admin.inventory.tsx
           src/routes/_authenticated/admin.inventory-health.tsx
           src/routes/api.public.inventory-sync.ts
           --rule=prettier/prettier:off
