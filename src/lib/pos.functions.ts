@@ -20,8 +20,8 @@ export const getPosCatalog = createServerFn({ method:'GET' }).middleware([requir
   if (authority !== true) return { ...catalog, inventoryAuthorityEnabled: false };
   const skuList = [...new Set(catalog.variants.map((variant) => variant.sku?.trim().toLowerCase()).filter((sku): sku is string => !!sku))];
   const stockRows: Awaited<ReturnType<typeof readManagementStockBySku>> = [];
-  for (let offset = 0; offset < skuList.length; offset += 50) {
-    stockRows.push(...await readManagementStockBySku(skuList.slice(offset, offset + 50)));
+  for (let offset = 0; offset < skuList.length; offset += 500) {
+    stockRows.push(...await readManagementStockBySku(skuList.slice(offset, offset + 500)));
   }
   const stockBySku = new Map(stockRows.map((row) => [row.sku.trim().toLowerCase(), row.status === 'available' ? row.available : 0]));
   const variants = catalog.variants.map((variant) => ({
