@@ -523,7 +523,7 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           DO $test$
           BEGIN
-            IF has_function_privilege('anon','public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,uuid,text,bigint,integer,timestamptz)','EXECUTE')
+            IF has_function_privilege('anon','public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,text,integer,integer,timestamptz)','EXECUTE')
                OR has_function_privilege('authenticated','public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,text,integer,integer,timestamptz)','EXECUTE') THEN
               RAISE EXCEPTION 'Browser roles must not execute retired BizSathi stock event RPCs';
             END IF;
