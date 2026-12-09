@@ -95,11 +95,15 @@ export const placeOrder = createServerFn({ method: "POST" })
         color: item.color,
         quantity: item.quantity,
       })));
-      await reserveManagementInventory({
+      const reservation = await reserveManagementInventory({
         operationId: inventoryOperationId,
         reference: data.checkoutKey,
         items: reservationItems,
       });
+      inventoryOperationId = reservation.operationId;
+      if (reservation.status === "expired" || reservation.status === "cancelled") {
+        throw new Error("This checkout reservation has expired or was cancelled. Start a fresh checkout attempt.");
+      }
       try {
         await registerWebsiteInventoryProof(inventoryOperationId, "order", data.checkoutKey);
       } catch (proofError) {
