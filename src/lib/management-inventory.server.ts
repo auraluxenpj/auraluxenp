@@ -225,6 +225,33 @@ export async function managementInventoryAuthorityEnabled(): Promise<boolean> {
   return data === true;
 }
 
+export async function getStorefrontAvailabilityBySku(skus: string[]) {
+  const normalized = [...new Set(skus.map((sku) => sku.trim().toLowerCase()).filter(Boolean))];
+  let enabled = false;
+  try {
+    enabled = await managementInventoryAuthorityEnabled();
+  } catch (error) {
+    console.error('Could not read inventory authority; failing closed', error);
+    return { authority: 'management' as const, stockBySku: [] as Array<{ sku: string; available: number }> };
+  }
+  if (!enabled) return { authority: 'website' as const, stockBySku: [] as Array<{ sku: string; available: number }> };
+  if (normalized.length === 0) return { authority: 'management' as const, stockBySku: [] as Array<{ sku: string; available: number }> };
+
+  try {
+    const rows = await readManagementStockBySku(normalized);
+    return {
+      authority: 'management' as const,
+      stockBySku: rows.map((row) => ({
+        sku: row.sku.trim().toLowerCase(),
+        available: row.status === 'available' ? Math.max(0, row.available) : 0,
+      })),
+    };
+  } catch (error) {
+    console.error('Management stock read failed; failing closed', error);
+    return { authority: 'management' as const, stockBySku: [] as Array<{ sku: string; available: number }> };
+  }
+}
+
 export async function readManagementStockBySku(skus: string[]) {
   if (!Array.isArray(skus) || skus.length < 1 || skus.length > 500) {
     throw new Error('Invalid inventory lookup request');
