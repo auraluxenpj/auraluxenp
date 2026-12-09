@@ -1,6 +1,8 @@
 import { supabaseAdmin } from '@/integrations/supabase/client.server';
 
 const MANAGEMENT_BUSINESS_ID = '67580a14-9363-4deb-a35d-2fae62556ddd';
+const WEBSITE_EXTERNAL_BUSINESS_ID = '172a26b6-619d-47a4-a426-0f0d748fd89e';
+const WEBSITE_EXTERNAL_BRANCH_ID = '3d99e45a-d616-4983-986e-fbc5f934addd';
 
 type RpcError = { message: string; code?: string } | null;
 type RpcResult = { data: unknown; error: RpcError };
@@ -12,16 +14,10 @@ type ManagementSchemaClient = {
 };
 
 function managementConfig() {
-  const externalBusinessId = process.env['AURALUXE_WEBSITE_EXTERNAL_BUSINESS_ID'] ?? '';
-  const externalBranchId = process.env['AURALUXE_WEBSITE_EXTERNAL_BRANCH_ID'] ?? '';
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  if (!uuid.test(externalBusinessId) || !uuid.test(externalBranchId)) {
-    throw new Error('Auraluxe Management website binding is not configured');
-  }
   return {
     businessId: MANAGEMENT_BUSINESS_ID,
-    externalBusinessId,
-    externalBranchId,
+    externalBusinessId: WEBSITE_EXTERNAL_BUSINESS_ID,
+    externalBranchId: WEBSITE_EXTERNAL_BRANCH_ID,
   };
 }
 
@@ -206,6 +202,21 @@ export async function acceptManagementInventoryReturn(input: {
     p_reference: input.reference,
     p_items: input.items,
   });
+}
+
+export async function expireManagementReservations(limit = 500): Promise<number> {
+  if (!Number.isInteger(limit) || limit < 1 || limit > 2000) {
+    throw new Error('Invalid reservation expiry batch size');
+  }
+  const config = managementConfig();
+  const result = await managementRpc('expire_website_inventory_reservations', {
+    p_business_id: config.businessId,
+    p_limit: limit,
+  });
+  if (typeof result !== 'number') {
+    throw new Error('Management returned an invalid reservation expiry result');
+  }
+  return result;
 }
 
 export async function readManagementStockBySku(skus: string[]) {
