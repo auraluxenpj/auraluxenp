@@ -33,6 +33,7 @@ import { Route as AuthenticatedAdminPosRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedAdminPurchasesRouteImport } from './routes/_authenticated/admin.purchases'
 import { Route as AuthenticatedAdminSettingsRouteImport } from './routes/_authenticated/admin.settings'
 import { Route as ApiPublicInventorySyncRouteImport } from './routes/api.public.inventory-sync'
+import { Route as ApiPublicBizsathiInventoryAuthRouteImport } from './routes/api.public.bizsathi-inventory-auth'
 import { Route as ShopProductSlugRouteImport } from './routes/shop.product.$slug'
 import { Route as AuthenticatedAdminKhataIndexRouteImport } from './routes/_authenticated/admin.khata.index'
 import { Route as AuthenticatedAdminKhataIdRouteImport } from './routes/_authenticated/admin.khata.$id'
@@ -173,6 +174,11 @@ const ApiPublicInventorySyncRoute = ApiPublicInventorySyncRouteImport.update({
   path: '/api/public/inventory-sync',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicBizsathiInventoryAuthRoute = ApiPublicBizsathiInventoryAuthRouteImport.update({
+  id: '/api/public/bizsathi-inventory-auth',
+  path: '/api/public/bizsathi-inventory-auth',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ShopProductSlugRoute = ShopProductSlugRouteImport.update({
   id: '/shop/product/$slug',
   path: '/shop/product/$slug',
@@ -268,6 +274,7 @@ export interface FileRoutesByFullPath {
   '/admin/purchases': typeof AuthenticatedAdminPurchasesRouteWithChildren
   '/admin/settings': typeof AuthenticatedAdminSettingsRoute
   '/api/public/inventory-sync': typeof ApiPublicInventorySyncRoute
+  '/api/public/bizsathi-inventory-auth': typeof ApiPublicBizsathiInventoryAuthRoute
   '/shop/product/$slug': typeof ShopProductSlugRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/admin/khata/$id': typeof AuthenticatedAdminKhataIdRoute
@@ -301,6 +308,7 @@ export interface FileRoutesByTo {
   '/admin/orders': typeof AuthenticatedAdminOrdersRoute
   '/admin/settings': typeof AuthenticatedAdminSettingsRoute
   '/api/public/inventory-sync': typeof ApiPublicInventorySyncRoute
+  '/api/public/bizsathi-inventory-auth': typeof ApiPublicBizsathiInventoryAuthRoute
   '/shop/product/$slug': typeof ShopProductSlugRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/admin/khata/$id': typeof AuthenticatedAdminKhataIdRoute
@@ -340,6 +348,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/purchases': typeof AuthenticatedAdminPurchasesRouteWithChildren
   '/_authenticated/admin/settings': typeof AuthenticatedAdminSettingsRoute
   '/api/public/inventory-sync': typeof ApiPublicInventorySyncRoute
+  '/api/public/bizsathi-inventory-auth': typeof ApiPublicBizsathiInventoryAuthRoute
   '/shop/product/$slug': typeof ShopProductSlugRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/admin/khata/$id': typeof AuthenticatedAdminKhataIdRoute
@@ -379,6 +388,7 @@ export interface FileRouteTypes {
     | '/admin/purchases'
     | '/admin/settings'
     | '/api/public/inventory-sync'
+    | '/api/public/bizsathi-inventory-auth'
     | '/shop/product/$slug'
     | '/admin/'
     | '/admin/khata/$id'
@@ -412,6 +422,7 @@ export interface FileRouteTypes {
     | '/admin/orders'
     | '/admin/settings'
     | '/api/public/inventory-sync'
+    | '/api/public/bizsathi-inventory-auth'
     | '/shop/product/$slug'
     | '/admin'
     | '/admin/khata/$id'
@@ -450,6 +461,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/purchases'
     | '/_authenticated/admin/settings'
     | '/api/public/inventory-sync'
+    | '/api/public/bizsathi-inventory-auth'
     | '/shop/product/$slug'
     | '/_authenticated/admin/'
     | '/_authenticated/admin/khata/$id'
@@ -478,6 +490,7 @@ export interface RootRouteChildren {
   PagesSlugRoute: typeof PagesSlugRoute
   ShopIndexRoute: typeof ShopIndexRoute
   ApiPublicInventorySyncRoute: typeof ApiPublicInventorySyncRoute
+  ApiPublicBizsathiInventoryAuthRoute: typeof ApiPublicBizsathiInventoryAuthRoute
   ShopProductSlugRoute: typeof ShopProductSlugRoute
 }
 
@@ -649,6 +662,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/inventory-sync'
       fullPath: '/api/public/inventory-sync'
       preLoaderRoute: typeof ApiPublicInventorySyncRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/bizsathi-inventory-auth': {
+      id: '/api/public/bizsathi-inventory-auth'
+      path: '/api/public/bizsathi-inventory-auth'
+      fullPath: '/api/public/bizsathi-inventory-auth'
+      preLoaderRoute: typeof ApiPublicBizsathiInventoryAuthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/shop/product/$slug': {
@@ -854,6 +874,7 @@ const rootRouteChildren: RootRouteChildren = {
   PagesSlugRoute: PagesSlugRoute,
   ShopIndexRoute: ShopIndexRoute,
   ApiPublicInventorySyncRoute: ApiPublicInventorySyncRoute,
+  ApiPublicBizsathiInventoryAuthRoute: ApiPublicBizsathiInventoryAuthRoute,
   ShopProductSlugRoute: ShopProductSlugRoute,
 }
 export const routeTree = rootRouteImport
