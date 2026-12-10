@@ -15,10 +15,12 @@ type ManagementSchemaClient = {
 };
 
 function managementConfig() {
+  // CI may point the adapter at an isolated local fixture. Runtime defaults remain
+  // the explicitly configured Auraluxe Management and Website business binding.
   return {
-    businessId: MANAGEMENT_BUSINESS_ID,
-    externalBusinessId: WEBSITE_EXTERNAL_BUSINESS_ID,
-    externalBranchId: WEBSITE_EXTERNAL_BRANCH_ID,
+    businessId: process.env['MANAGEMENT_BUSINESS_ID'] ?? MANAGEMENT_BUSINESS_ID,
+    externalBusinessId: process.env['WEBSITE_EXTERNAL_BUSINESS_ID'] ?? WEBSITE_EXTERNAL_BUSINESS_ID,
+    externalBranchId: process.env['WEBSITE_EXTERNAL_BRANCH_ID'] ?? WEBSITE_EXTERNAL_BRANCH_ID,
   };
 }
 
