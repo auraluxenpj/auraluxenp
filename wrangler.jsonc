@@ -12,8 +12,5 @@
     "SUPABASE_URL": "https://jsshaoucrjorbyuzagdr.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_ti84mMAfbpf5l2a6n-czjw_8OLu-OJA"
   },
-  "triggers": {
-    "crons": ["*/5 * * * *"]
-  },
   "previews": {}
 }
