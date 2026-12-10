@@ -41,7 +41,7 @@ jobs:
 
   deploy-staging:
     needs: validate
-    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/chore/auraluxe-management-inventory-integration')) || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'chore/auraluxe-management-inventory-integration' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/chore/auraluxe-management-inventory-integration')) || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (github.event.pull_request.head.ref == 'chore/auraluxe-management-inventory-integration' || github.event.pull_request.head.ref == 'fix/staging-inventory-e2e-diagnostics'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
