@@ -73,5 +73,5 @@ jobs:
             --assets .output/public \
             --name auraluxenp-staging \
             --var "SUPABASE_URL:${STAGING_SUPABASE_URL}" \
-            --var "SUPABASE_PUBLISHABLE_KEY:${STAGING_SUPABASE_PUBLISHABLE_KEY}" \\
+            --var "SUPABASE_PUBLISHABLE_KEY:${STAGING_SUPABASE_PUBLISHABLE_KEY}" \
             --var "MANAGEMENT_SUPABASE_URL:${STAGING_MANAGEMENT_SUPABASE_URL}"
