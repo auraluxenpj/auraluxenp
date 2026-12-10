@@ -5,11 +5,13 @@ import { z } from "zod";
 import type { Database } from "@/integrations/supabase/types";
 import { isAllowedNewOrderMethod } from "./payment-settings";
 import {
-  callBizSathiInventory,
   cancelWebsiteInventoryProof,
   deriveInventoryOperationId,
+  finalizeManagementInventory,
   registerWebsiteInventoryProof,
-} from "./bizsathi-inventory.server";
+  reserveManagementInventory,
+  resolveManagementInventoryLines,
+} from "./management-inventory.server";
 
 const itemSchema = z.object({
   productId: z.string().uuid(),
@@ -87,37 +89,46 @@ export const placeOrder = createServerFn({ method: "POST" })
 
     if (authorityEnabled) {
       inventoryOperationId = await deriveInventoryOperationId(data.checkoutKey);
-      const productIds = [...new Set(data.items.map((item) => item.productId))];
-      const { data: products, error: skuError } = await db.from("products").select("id,sku").in("id", productIds);
-      if (skuError || !products || products.length !== productIds.length) {
-        throw new Error("Could not verify product SKUs for inventory reservation");
-      }
-      const skuByProduct = new Map(products.map((product) => [product.id, product.sku?.trim() ?? ""]));
-      const quantities = new Map<string, number>();
-      const skuOwners = new Map<string, string>();
-      for (const item of data.items) {
-        const sku = skuByProduct.get(item.productId)?.toLowerCase() ?? "";
-        if (!sku) throw new Error("A product is missing its SKU. Checkout is paused until it is mapped in BizSathi.");
-        const owner = skuOwners.get(sku);
-        if (owner && owner !== item.productId) throw new Error("Two website products share the same SKU. Checkout is paused for SKU review.");
-        skuOwners.set(sku, item.productId);
-        quantities.set(sku, (quantities.get(sku) ?? 0) + item.quantity);
-      }
-      const reservationItems = [...quantities.entries()].map(([sku, quantity]) => ({ sku, quantity }));
-      await callBizSathiInventory({
-        action: "reserve",
+      const reservationItems = await resolveManagementInventoryLines(data.items.map((item) => ({
+        productId: item.productId,
+        size: item.size,
+        color: item.color,
+        quantity: item.quantity,
+      })));
+      const reservation = await reserveManagementInventory({
         operationId: inventoryOperationId,
         reference: data.checkoutKey,
         items: reservationItems,
       });
+      inventoryOperationId = reservation.operationId;
+      if (reservation.status === "expired" || reservation.status === "cancelled") {
+        throw new Error("This checkout reservation has expired or was cancelled. Start a fresh checkout attempt.");
+      }
+      if (reservation.status === "committed") {
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        const existing = await supabaseAdmin.from("orders")
+          .select("id,order_number,total,payment_method,inventory_operation_id")
+          .eq("checkout_key", data.checkoutKey)
+          .maybeSingle();
+        if (existing.error || !existing.data || existing.data.inventory_operation_id !== inventoryOperationId) {
+          throw new Error("Management has already committed this checkout reservation, but its website order could not be verified. Contact the store before retrying.");
+        }
+        return {
+          order_id: existing.data.id,
+          order_number: existing.data.order_number,
+          total: Number(existing.data.total),
+          payment_method: existing.data.payment_method,
+          duplicate: true,
+        };
+      }
       try {
         await registerWebsiteInventoryProof(inventoryOperationId, "order", data.checkoutKey);
       } catch (proofError) {
         try {
-          await callBizSathiInventory({
+          await finalizeManagementInventory({
             action: "cancel",
             operationId: inventoryOperationId,
-            reference: data.checkoutKey,
+            reference: `checkout-setup-failed:${data.checkoutKey}`,
           });
         } catch {
           throw new Error("The inventory reservation was created but could not be released after an order setup error. It remains held for reconciliation.");
@@ -169,10 +180,10 @@ export const placeOrder = createServerFn({ method: "POST" })
           };
         }
         try {
-          await callBizSathiInventory({
+          await finalizeManagementInventory({
             action: "cancel",
             operationId: inventoryOperationId,
-            reference: data.checkoutKey,
+            reference: `checkout-failed:${data.checkoutKey}`,
           });
           await cancelWebsiteInventoryProof(inventoryOperationId);
         } catch {

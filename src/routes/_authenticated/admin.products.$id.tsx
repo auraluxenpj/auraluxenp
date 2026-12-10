@@ -9,6 +9,7 @@ import { ImageUploader } from "@/components/admin/ImageUploader";
 import { Button } from "@/components/ui/button";
 import { WomensSizeGuide } from "@/components/site/WomensSizeGuide";
 import { buildCategoryProductSku, categorySkuPrefix, PHOTO_DISCLAIMER, splitProductSku } from "@/lib/product-information";
+import { syncWebsiteProductGallery } from "@/lib/management-gallery.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/products/$id")({
   head: ({ params }) => ({ meta: [
@@ -88,6 +89,15 @@ function ProductEditor() {
   const [saving, setSaving] = useState(false);
   const [skuSuffix, setSkuSuffix] = useState("");
   const { data: categories = [] } = useQuery({ queryKey: ["categories"], queryFn: fetchCategories });
+  const inventoryAuthority = useQuery({
+    queryKey: ["inventory-authority"],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc("website_inventory_authority_enabled");
+      if (error) throw error;
+      return data === true;
+    },
+  });
+  const managementOwnsStock = inventoryAuthority.data !== false;
   const { data: product } = useQuery({
     queryKey: ["admin", "product", id],
     enabled: !isNew,
@@ -195,7 +205,8 @@ function ProductEditor() {
     if (!sku) { toast.error("SKU is required"); return; }
     const parsed = schema.safeParse({
       name: f.name, slug: f.slug, price: Number(f.price),
-      sale_price: f.sale_price === "" ? null : Number(f.sale_price), stock: Number(f.stock),
+      sale_price: f.sale_price === "" ? null : Number(f.sale_price),
+      stock: managementOwnsStock ? (isNew ? 0 : Number(product?.stock ?? f.stock)) : Number(f.stock),
     });
     if (!parsed.success) { toast.error(parsed.error.issues[0]?.message ?? "Check the form"); return; }
     const baseRow = {
@@ -214,13 +225,16 @@ function ProductEditor() {
       fabric_ne: f.fabric_ne.trim() || null,
     };
     // With per-size tracking on, the overall stock is always the sum of the sizes.
-    if (trackBySize) {
+    if (trackBySize && !managementOwnsStock) {
       const total = list(f.sizes).reduce(
         (n, s) => n + (Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0)),
         0,
       );
       baseRow.stock = total;
       row.stock = total;
+    } else if (managementOwnsStock) {
+      baseRow.stock = isNew ? 0 : Number(product?.stock ?? 0);
+      row.stock = baseRow.stock;
     }
     setSaving(true);
     let saveResult = isNew
@@ -241,71 +255,64 @@ function ProductEditor() {
       return;
     }
     const productId = isNew ? saved.id : id;
-    const { error: clearError } = await supabase
-      .from("product_variants")
-      .delete()
-      .eq("product_id", productId)
-      .not("size", "is", null);
-    if (clearError) { setSaving(false); toast.error(clearError.message); return; }
-    if (trackBySize) {
-      const sizes = list(f.sizes);
-      if (sizes.length) {
-        const { error: variantError } = await supabase.from("product_variants").insert(
-          sizes.map((s) => ({
-            product_id: productId,
-            size: s,
-            color: null,
-            stock: Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0),
-          })),
-        );
+    // Once Management is authoritative, existing variant identities and stock
+    // are never deleted or rewritten from this legacy website editor.
+    if (!managementOwnsStock || isNew) {
+      const { error: clearError } = await supabase
+        .from("product_variants")
+        .delete()
+        .eq("product_id", productId)
+        .not("size", "is", null);
+      if (clearError) { setSaving(false); toast.error(clearError.message); return; }
+      if (trackBySize) {
+        const sizes = list(f.sizes);
+        if (sizes.length) {
+          const { error: variantError } = await supabase.from("product_variants").insert(
+            sizes.map((s) => ({
+              product_id: productId,
+              size: s,
+              color: null,
+              stock: managementOwnsStock ? 0 : Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0),
+            })),
+          );
+          if (variantError) { setSaving(false); toast.error(variantError.message); return; }
+        }
+      } else if (isNew && managementOwnsStock) {
+        const { error: variantError } = await supabase.from("product_variants").insert({
+          product_id: productId,
+          sku,
+          size: null,
+          color: null,
+          stock: 0,
+        });
         if (variantError) { setSaving(false); toast.error(variantError.message); return; }
       }
     }
-    let nameSyncWarning = false;
-    let imageSyncWarning = false;
-    const primaryImageUrl = list(f.images)[0] ?? null;
-    if (!isNew && product?.bizsathi_product_id) {
+    let gallerySyncWarning = false;
+    if (!isNew) {
       try {
-        const { data: authData } = await supabase.auth.getSession();
-        const accessToken = authData.session?.access_token;
-        if (!accessToken) {
-          imageSyncWarning = true;
-        } else {
-          const syncResponse = await fetch("/api/public/bizsathi-product-image", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ product_id: productId, image_url: primaryImageUrl }),
+        const { data: sessionData } = await supabase.auth.getSession();
+        const accessToken = sessionData.session?.access_token;
+        if (accessToken) {
+          const { data: gallerySync, error: galleryError } = await syncWebsiteProductGallery({
+            data: { productId, images: list(f.images), accessToken },
           });
-          const syncResult = await syncResponse.json().catch(() => null) as { ok?: boolean; synced?: boolean } | null;
-          imageSyncWarning = !syncResponse.ok || syncResult?.ok !== true || syncResult.synced !== true;
+          if (galleryError) throw galleryError;
+          gallerySyncWarning = gallerySync?.synced === false
+            && (!("reason" in gallerySync) || gallerySync.reason !== "not_imported");
+        } else {
+          gallerySyncWarning = true;
         }
       } catch {
-        imageSyncWarning = true;
-      }
-    }
-    if (!isNew && product?.bizsathi_product_id && product.name !== f.name.trim()) {
-      try {
-        const { data: authData } = await supabase.auth.getSession();
-        const accessToken = authData.session?.access_token;
-        if (!accessToken) {
-          nameSyncWarning = true;
-        } else {
-          const syncResponse = await fetch("/api/public/bizsathi-product-name", {
-            method: "POST",
-            headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-            body: JSON.stringify({ product_id: productId, name: f.name.trim() }),
-          });
-          const syncResult = await syncResponse.json().catch(() => null) as { ok?: boolean; synced?: boolean } | null;
-          nameSyncWarning = !syncResponse.ok || syncResult?.ok !== true || syncResult.synced !== true;
-        }
-      } catch {
-        nameSyncWarning = true;
+        gallerySyncWarning = true;
       }
     }
     setSaving(false);
-    toast.success(isNew ? "Product created — it's on the shop now" : "Product saved");
-    if (nameSyncWarning) toast.warning("Auraluxe saved the product, but BizSathi name sync needs a retry.");
-    if (imageSyncWarning) toast.warning("Auraluxe saved the photo, but BizSathi image sync needs a retry.");
+    toast.success(isNew ? "Product created with zero opening stock. Add stock in Auraluxe Management after its catalogue mapping is approved." : "Product saved");
+    if (gallerySyncWarning) toast.warning("The product was saved, but its Management gallery could not be synchronized. Please retry the image save.");
+    if (managementOwnsStock && !isNew) {
+      toast.info("Stock and existing variant quantities were left unchanged. Manage them in Auraluxe Management.");
+    }
     qc.invalidateQueries();
     navigate({ to: "/admin/products" });
   }
@@ -319,7 +326,7 @@ function ProductEditor() {
         <h1 className="font-display text-3xl">{isNew ? "Add product" : "Edit product"}</h1>
         <div className="flex gap-2">
           {!isNew && f.slug ? <Link to="/shop/product/$slug" params={{ slug: f.slug }} target="_blank" className="rounded-full border border-border px-4 py-2.5 text-sm">View on shop</Link> : null}
-          <Button type="submit" disabled={saving} className="rounded-full px-6">{saving ? "Saving…" : "Save"}</Button>
+          <Button type="submit" disabled={saving || (!isNew && !product)} className="rounded-full px-6">{saving ? "Saving…" : "Save"}</Button>
         </div>
       </div>
 
@@ -342,7 +349,7 @@ function ProductEditor() {
           </label>
           <p className="text-xs leading-relaxed text-muted-foreground">{PHOTO_DISCLAIMER}</p>
           <div className="grid gap-4 sm:grid-cols-2">
-            <label className={label}>Model code (optional)<input className={input} value={f.model_code} maxLength={64} onChange={(e) => set("model_code", e.target.value)} /></label>
+            <label className={label}>Model code (optional)<input className={input} value={f.model_code} maxLength={64} disabled={managementOwnsStock && !isNew} onChange={(e) => set("model_code", e.target.value)} /></label>
             <label className={label}>Fabric (English)<input className={input} value={f.fabric} onChange={(e) => { set("fabric", e.target.value); setFabricNeTouched(false); set("fabric_ne", ""); }} /></label>
             <label className={label}>Fabric (नेपाली)<input className={input} value={f.fabric_ne} onChange={(e) => { setFabricNeTouched(true); set("fabric_ne", e.target.value); }} placeholder="कपडाको प्रकार" /></label>
             <label className={label}>Category
@@ -351,8 +358,8 @@ function ProductEditor() {
                 {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </label>
-            <label className={label}>Sizes (comma separated)<input className={input} value={f.sizes} onChange={(e) => set("sizes", e.target.value)} /></label>
-            <label className={label}>Colours (comma separated)<input className={input} value={f.colors} onChange={(e) => set("colors", e.target.value)} /></label>
+            <label className={label}>Sizes (comma separated)<input className={input} value={f.sizes} disabled={managementOwnsStock && !isNew} onChange={(e) => set("sizes", e.target.value)} /></label>
+            <label className={label}>Colours (comma separated)<input className={input} value={f.colors} disabled={managementOwnsStock && !isNew} onChange={(e) => set("colors", e.target.value)} /></label>
           </div>
           <div className={label + " block"}>Photos
             <div className="mt-1">
@@ -401,20 +408,28 @@ function ProductEditor() {
                 <p className="break-words text-sm font-medium">AL-{skuPrefix || "CAT"}-{skuSuffix.trim().toUpperCase() || "…"}</p>
               </> : <p className="break-words text-sm font-medium">{f.sku || "—"} <span className="text-xs text-muted-foreground">(preserved)</span></p>}
             </fieldset>
-            <label className={label + " block"}>Stock{trackBySize ? (
+            <label className={label + " block"}>Stock{managementOwnsStock ? (
+              <div className={input + " flex items-center"}>{isNew ? "0 — add opening stock in Management" : "Managed in Auraluxe Management"}</div>
+            ) : trackBySize ? (
               <input type="number" min={0} className={input} disabled value={list(f.sizes).reduce((n, s) => n + (Math.max(0, Math.floor(Number(sizeStock[s] ?? "0")) || 0)), 0)} />
             ) : (
               <input type="number" min={0} className={input} value={f.stock} onChange={(e) => set("stock", e.target.value)} />
             )}</label>
-            <label className={label + " block"}>Low-stock warning at<input type="number" min={0} className={input} value={f.low_stock_threshold} onChange={(e) => set("low_stock_threshold", e.target.value)} /></label>
+            <label className={label + " block"}>Low-stock warning at{managementOwnsStock ? (
+              <div className={input + " flex items-center"}>Reorder level managed in Management</div>
+            ) : (
+              <input type="number" min={0} className={input} value={f.low_stock_threshold} onChange={(e) => set("low_stock_threshold", e.target.value)} />
+            )}</label>
+            {managementOwnsStock ? <p className="text-xs leading-relaxed text-muted-foreground">Stock and reorder levels are managed in Auraluxe Management. Existing quantities are read-only here.</p> : null}
           </div>
           <div className="space-y-3 rounded-2xl border border-border bg-card p-5">
             <label className="flex items-center gap-3 text-sm">
                 <input
                   type="checkbox"
                   checked={trackBySize}
+                  disabled={managementOwnsStock && !isNew}
                   onChange={(e) => setTrackBySize(e.target.checked)}
-                  className="size-4 accent-primary"
+                  className="size-4 accent-primary disabled:opacity-50"
                 />
                 Track stock for each size
               </label>
@@ -426,13 +441,17 @@ function ProductEditor() {
                     list(f.sizes).map((s) => (
                       <div key={s} className="flex items-center gap-3">
                         <span className="w-14 shrink-0 text-[11px] uppercase tracking-[0.15em] text-muted-foreground">{s}</span>
-                        <input
-                          type="number"
-                          min={0}
-                          className={input}
-                          value={sizeStock[s] ?? "0"}
-                          onChange={(e) => setSizeStock((p) => ({ ...p, [s]: e.target.value }))}
-                        />
+                        {managementOwnsStock ? (
+                          <span className="text-xs text-muted-foreground">{isNew ? "0 initial stock" : "Managed in Management"}</span>
+                        ) : (
+                          <input
+                            type="number"
+                            min={0}
+                            className={input}
+                            value={sizeStock[s] ?? "0"}
+                            onChange={(e) => setSizeStock((p) => ({ ...p, [s]: e.target.value }))}
+                          />
+                        )}
                       </div>
                     ))
                   )}

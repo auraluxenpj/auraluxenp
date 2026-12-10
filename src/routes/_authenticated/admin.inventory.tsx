@@ -32,7 +32,7 @@ function Inventory() {
             ? "Stock editing is temporarily disabled because the stock source could not be verified."
             : canEditStock
               ? "Change a stock number and press Save. The shop updates immediately."
-              : "Stock is managed by BizSathi. Make stock changes in BizSathi; this page shows the current website stock only."}
+              : "Stock is managed by Auraluxe Management. Make stock adjustments there; this page shows the live available quantity."}
       </p>
       <div className="overflow-x-auto rounded-2xl border border-border bg-card">
         <table className="w-full text-sm">

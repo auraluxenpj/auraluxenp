@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { getStorefrontInventoryBySku } from "./storefront-inventory.functions";
 
 export type Product = Tables<"products">;
 
@@ -30,8 +31,30 @@ export type StorefrontProduct = Pick<
 > & { mrp: number | null };
 
 type StorefrontProductJoin = Omit<StorefrontProduct, "mrp"> & {
-  product_variants?: { mrp: number | null }[] | null;
+  product_variants?: { mrp: number | null; sku?: string | null; product_id?: string }[] | null;
 };
+
+async function applyManagementStock<T extends {
+  stock: number;
+  product_variants?: { sku?: string | null }[] | null;
+}>(products: T[]): Promise<T[]> {
+  const skus = [...new Set(products.flatMap((product) =>
+    (product.product_variants ?? [])
+      .map((variant) => variant.sku?.trim().toLowerCase())
+      .filter((sku): sku is string => Boolean(sku)),
+  ))];
+  const inventory = await getStorefrontInventoryBySku({ data: skus });
+  if (inventory.authority !== "management") return products;
+
+  const stockBySku = new Map(inventory.stockBySku.map((row) => [row.sku, row.available]));
+  return products.map((product) => ({
+    ...product,
+    stock: (product.product_variants ?? []).reduce(
+      (total, variant) => total + (stockBySku.get(variant.sku?.trim().toLowerCase() ?? "") ?? 0),
+      0,
+    ),
+  }));
+}
 
 function withStorefrontMrp(product: StorefrontProductJoin): StorefrontProduct {
   const mrp = product.product_variants?.map((variant) => Number(variant.mrp))
@@ -88,12 +111,15 @@ export async function fetchProducts(): Promise<StorefrontProduct[]> {
   const { data, error } = await supabase
     .from("products")
     .select(
-      "id, name, name_ne, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, fabric_ne, description, description_ne, is_new, is_featured, is_bestseller, is_published, created_at, product_variants(mrp)",
+      "id, name, name_ne, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, fabric_ne, description, description_ne, is_new, is_featured, is_bestseller, is_published, created_at, product_variants(mrp,sku,product_id)",
     )
     .eq("is_published", true)
     .order("created_at", { ascending: false });
 
-  if (!error) return (data ?? []).map((product) => withStorefrontMrp(product as StorefrontProductJoin));
+  if (!error) {
+    const managed = await applyManagementStock((data ?? []) as StorefrontProductJoin[]);
+    return managed.map((product) => withStorefrontMrp(product));
+  }
 
   // Keep the English storefront usable while an older database is waiting for
   // the additive bilingual migration. Do not mask unrelated API or network errors.
@@ -106,19 +132,20 @@ export async function fetchProducts(): Promise<StorefrontProduct[]> {
   const legacy = await supabase
     .from("products")
     .select(
-      "id, name, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, description, is_new, is_featured, is_bestseller, is_published, created_at, product_variants(mrp)",
+      "id, name, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, description, is_new, is_featured, is_bestseller, is_published, created_at, product_variants(mrp,sku,product_id)",
     )
     .eq("is_published", true)
     .order("created_at", { ascending: false });
 
   if (legacy.error) throw legacy.error;
 
-  return (legacy.data ?? []).map((product) => withStorefrontMrp({
+  const managed = await applyManagementStock((legacy.data ?? []).map((product) => ({
     ...product,
     name_ne: null,
     description_ne: null,
     fabric_ne: null,
-  } as StorefrontProductJoin));
+  } as StorefrontProductJoin)));
+  return managed.map((product) => withStorefrontMrp(product));
 }
 
 export async function fetchAllProducts(): Promise<Product[]> {
@@ -127,13 +154,32 @@ export async function fetchAllProducts(): Promise<Product[]> {
     .select("*")
     .order("created_at", { ascending: false });
   if (error) throw error;
-  return data ?? [];
+  const rows = data ?? [];
+  if (rows.length === 0) return rows;
+  const { data: variants, error: variantError } = await supabase
+    .from("product_variants")
+    .select("product_id,sku")
+    .in("product_id", rows.map((product) => product.id));
+  if (variantError) throw variantError;
+  const managed = await getStorefrontInventoryBySku({
+    data: [...new Set((variants ?? []).map((variant) => variant.sku?.trim().toLowerCase()).filter((sku): sku is string => Boolean(sku)))],
+  });
+  if (managed.authority !== "management") return rows;
+  const stockBySku = new Map(managed.stockBySku.map((row) => [row.sku, row.available]));
+  const stockByProduct = new Map<string, number>();
+  for (const variant of variants ?? []) {
+    stockByProduct.set(variant.product_id, (stockByProduct.get(variant.product_id) ?? 0)
+      + (stockBySku.get(variant.sku?.trim().toLowerCase() ?? "") ?? 0));
+  }
+  return rows.map((product) => ({ ...product, stock: stockByProduct.get(product.id) ?? 0 }));
 }
 
 export async function fetchProductBySlug(slug: string): Promise<Product | null> {
   const { data, error } = await supabase.from("products").select("*").eq("slug", slug).eq("is_published", true).maybeSingle();
   if (error) throw error;
-  return data;
+  if (!data) return null;
+  const variants = await fetchVariantsForProduct(data.id);
+  return { ...data, stock: variants.reduce((total, variant) => total + Number(variant.stock ?? 0), 0) };
 }
 
 export async function fetchVariantsForProduct(productId: string): Promise<ProductVariant[]> {
@@ -142,7 +188,15 @@ export async function fetchVariantsForProduct(productId: string): Promise<Produc
     .select("*")
     .eq("product_id", productId);
   if (error) throw error;
-  return data ?? [];
+  const variants = data ?? [];
+  const skus = [...new Set(variants.map((variant) => variant.sku?.trim().toLowerCase()).filter((sku): sku is string => Boolean(sku)))];
+  const managed = await getStorefrontInventoryBySku({ data: skus });
+  if (managed.authority !== "management") return variants;
+  const stockBySku = new Map(managed.stockBySku.map((row) => [row.sku, row.available]));
+  return variants.map((variant) => ({
+    ...variant,
+    stock: stockBySku.get(variant.sku?.trim().toLowerCase() ?? "") ?? 0,
+  }));
 }
 
 export async function fetchBanners(placement?: string): Promise<Banner[]> {
@@ -239,21 +293,31 @@ export async function fetchStorefrontCollections(): Promise<StorefrontCollection
   const client = supabase as unknown as { from: (table: string) => CollectionQuery };
   const { data, error } = await client
     .from("storefront_collections")
-    .select("id, name, description, sort_order, storefront_collection_products(sort_order, products(id, name, name_ne, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, fabric_ne, description, description_ne, is_new, is_featured, is_bestseller, is_published, created_at, product_variants(mrp)))")
+    .select("id, name, description, sort_order, storefront_collection_products(sort_order, products(id, name, name_ne, slug, category_id, price, sale_price, stock, sizes, colors, images, fabric, fabric_ne, description, description_ne, is_new, is_featured, is_bestseller, is_published, created_at, product_variants(mrp,sku,product_id)))")
     .eq("is_active", true)
     .order("sort_order", { ascending: true });
   if (error) {
     if (error.code === "42P01" || error.code === "PGRST205") return [];
     throw error;
   }
-  return (data ?? []).map((collection) => ({
+  const collections = data ?? [];
+  const uniqueProducts = [...new Map(
+    collections.flatMap((collection) =>
+      (collection.storefront_collection_products ?? [])
+        .map((entry) => entry.products)
+        .filter((product): product is StorefrontProductJoin => Boolean(product)),
+    ).map((product) => [product.id, product]),
+  ).values()];
+  const managedProducts = await applyManagementStock(uniqueProducts);
+  const productById = new Map(managedProducts.map((product) => [product.id, withStorefrontMrp(product)]));
+  return collections.map((collection) => ({
     id: collection.id,
     name: collection.name,
     description: collection.description,
     sort_order: collection.sort_order,
     products: (collection.storefront_collection_products ?? [])
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((entry) => entry.products ? withStorefrontMrp(entry.products) : null)
+      .map((entry) => entry.products ? productById.get(entry.products.id) ?? null : null)
       .filter((product): product is StorefrontProduct => Boolean(product && product.is_published && Number(product.stock) > 0)),
   })).filter((collection) => collection.products.length > 0);
 }

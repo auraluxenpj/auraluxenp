@@ -10,6 +10,7 @@ export const getPublicProductSeo = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => z.string().trim().min(1).max(180).parse(input))
   .handler(async ({ data: slug }): Promise<PublicSeoProduct | null> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { getStorefrontAvailabilityBySku } = await import("./management-inventory.server");
     const { data, error } = await (supabaseAdmin as any)
       .from("products")
       .select(
@@ -25,6 +26,16 @@ export const getPublicProductSeo = createServerFn({ method: "GET" })
     }
 
     if (!data) return null;
+    const { data: variants, error: variantsError } = await (supabaseAdmin as any)
+      .from("product_variants")
+      .select("sku")
+      .eq("product_id", data.id);
+    if (variantsError) throw new Error("Product availability is temporarily unavailable");
+    const skuList = [...new Set((variants ?? []).map((variant: { sku?: string | null }) => variant.sku?.trim().toLowerCase()).filter(Boolean))] as string[];
+    const inventory = await getStorefrontAvailabilityBySku(skuList);
+    const managedStock = inventory.authority === "management"
+      ? inventory.stockBySku.reduce((total, row) => total + row.available, 0)
+      : Number(data.stock ?? 0);
     const category = Array.isArray(data.categories) ? data.categories[0] : data.categories;
     return {
       id: data.id,
@@ -34,7 +45,7 @@ export const getPublicProductSeo = createServerFn({ method: "GET" })
       category_id: data.category_id,
       price: data.price,
       sale_price: data.sale_price,
-      stock: data.stock,
+      stock: managedStock,
       sizes: data.sizes ?? [],
       colors: data.colors ?? [],
       images: data.images ?? [],
@@ -79,6 +90,7 @@ export const getPublicCollectionSeo = createServerFn({ method: "GET" })
   .inputValidator((input: unknown) => z.string().trim().min(1).max(180).regex(/^[a-z0-9-]+$/i).parse(input))
   .handler(async ({ data: slug }): Promise<PublicSeoCollection | null> => {
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { getStorefrontAvailabilityBySku } = await import("./management-inventory.server");
     const db = supabaseAdmin as any;
     const { data: category, error: categoryError } = await db
       .from("categories")
@@ -95,7 +107,7 @@ export const getPublicCollectionSeo = createServerFn({ method: "GET" })
 
     const { data: products, error: productsError } = await db
       .from("products")
-      .select("id,name,name_ne,slug,category_id,price,sale_price,stock,sizes,colors,images,fabric,fabric_ne,description,description_ne,is_new,is_featured,is_bestseller,is_published,created_at,product_variants(mrp)")
+      .select("id,name,name_ne,slug,category_id,price,sale_price,stock,sizes,colors,images,fabric,fabric_ne,description,description_ne,is_new,is_featured,is_bestseller,is_published,created_at,product_variants(mrp,sku,product_id)")
       .eq("category_id", category.id)
       .eq("is_published", true)
       .order("created_at", { ascending: false })
@@ -106,6 +118,14 @@ export const getPublicCollectionSeo = createServerFn({ method: "GET" })
       throw new Error("Collection products are temporarily unavailable");
     }
     
+
+    const skuList = [...new Set((products ?? []).flatMap((product: any) =>
+      (product.product_variants ?? [])
+        .map((variant: { sku?: string | null }) => variant.sku?.trim().toLowerCase())
+        .filter(Boolean),
+    ))] as string[];
+    const inventory = await getStorefrontAvailabilityBySku(skuList);
+    const stockBySku = new Map(inventory.stockBySku.map((row) => [row.sku, row.available]));
 
     return {
       category: {
@@ -120,6 +140,13 @@ export const getPublicCollectionSeo = createServerFn({ method: "GET" })
       },
       products: (products ?? []).map((product: any) => ({
         ...product,
+        stock: inventory.authority === "management"
+          ? (product.product_variants ?? []).reduce(
+              (total: number, variant: { sku?: string | null }) =>
+                total + (stockBySku.get(variant.sku?.trim().toLowerCase() ?? "") ?? 0),
+              0,
+            )
+          : product.stock,
         mrp: product.product_variants?.map((variant: { mrp: number | string | null }) => Number(variant.mrp))
           .find((value: number) => Number.isFinite(value) && value > 0) ?? null,
       })) as import("@/lib/data").StorefrontProduct[],
