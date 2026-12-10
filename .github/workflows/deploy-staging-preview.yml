@@ -41,7 +41,7 @@ jobs:
 
   deploy-staging:
     needs: validate
-    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/chore/auraluxe-management-inventory-integration')) || (github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'chore/auraluxe-management-inventory-integration' && github.event.pull_request.head.repo.full_name == github.repository)
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/chore/auraluxe-management-inventory-integration' || github.ref == 'refs/heads/feat/staging-bizsathi-inventory-auth-probe')) || (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'chore/auraluxe-management-inventory-integration' || github.event.pull_request.head.ref == 'feat/staging-bizsathi-inventory-auth-probe') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -75,4 +75,5 @@ jobs:
             --name auraluxenp-staging \
             --var "SUPABASE_URL:${STAGING_SUPABASE_URL}" \
             --var "SUPABASE_PUBLISHABLE_KEY:${STAGING_SUPABASE_PUBLISHABLE_KEY}" \
-            --var "MANAGEMENT_SUPABASE_URL:${STAGING_MANAGEMENT_SUPABASE_URL}"
+            --var "MANAGEMENT_SUPABASE_URL:${STAGING_MANAGEMENT_SUPABASE_URL}" \
+            --var "AURALUXE_STAGING_AUTH_PROBE_ENABLED:true"
