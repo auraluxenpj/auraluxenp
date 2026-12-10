@@ -165,9 +165,19 @@ begin
   else
     raise exception 'Expected checkout variable declaration was not found; refusing an unsafe checkout patch';
   end if;
-  v_definition:=replace(v_definition,
-    'v_bizsathi_product_id, v_bizsathi_variant_id, v_bizsathi_sku',
-    'NULL, NULL, v_source_sku');
+  -- Normalize any remaining legacy identity references individually.
+  -- The combined tuple replacement above handles the expected baseline; these
+  -- guarded replacements also cover formatting variants in older function
+  -- definitions without retaining undeclared legacy PL/pgSQL variables.
+  v_definition:=replace(v_definition,'v_bizsathi_product_id','NULL');
+  v_definition:=replace(v_definition,'v_bizsathi_variant_id','NULL');
+  v_definition:=replace(v_definition,'v_bizsathi_sku','v_source_sku');
+
+  if position('v_bizsathi_product_id' in v_definition)>0
+     or position('v_bizsathi_variant_id' in v_definition)>0
+     or position('v_bizsathi_sku' in v_definition)>0 then
+    raise exception 'Legacy BizSathi checkout variable reference remains; refusing an unsafe checkout patch';
+  end if;
 
   if position(v_legacy_config_gate in v_definition)>0 then
     v_definition:=replace(v_definition,v_legacy_config_gate,'');
