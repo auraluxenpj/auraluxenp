@@ -8,7 +8,7 @@ const TEST = {
   externalBranchId: '7d7a2f10-6c3c-4b31-8a22-1c6d5e7f9005',
   productId: 'e4c7d0ad-ec88-4f21-8c4c-b5d81d7a9201',
   variantId: 'e4c7d0ad-ec88-4f21-8c4c-b5d81d7a9202',
-  sku: 'ZZ-INT-TEST-20261210-01-M-IV',
+  sku: 'ZZ-INT-TEST-ONLY-20261210-01-M-IV',
 };
 
 function equalSecret(left: string, right: string): boolean {
