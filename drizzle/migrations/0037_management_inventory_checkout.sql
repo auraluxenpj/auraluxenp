@@ -78,14 +78,6 @@ $legacy_variant$;
                    THEN 0 ELSE 1 END
      LIMIT 1;
 $management_variant$;
-  v_legacy_identity_assignments text := $legacy_assignments$
-    -- Capture a verified BizSathi variant identity at the point of sale.
-    -- A mapped product with zero or multiple size/colour matches is rejected;
-    -- it must never create an ambiguous stock event.
-    v_bizsathi_product_id := v_product.bizsathi_product_id;
-    v_bizsathi_variant_id := null;
-    v_bizsathi_sku := null;
-$legacy_assignments$;
   v_legacy_variant_block_pooled text := $legacy_pooled$
     IF v_bizsathi_product_id IS NOT NULL THEN
       SELECT count(*) INTO v_mapped_variant_count
