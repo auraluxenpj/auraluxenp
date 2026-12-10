@@ -78,6 +78,11 @@ $legacy_variant$;
                    THEN 0 ELSE 1 END
      LIMIT 1;
 $management_variant$;
+  v_legacy_identity_assignments text := $legacy_identity$
+    v_bizsathi_product_id := v_product.bizsathi_product_id;
+    v_bizsathi_variant_id := null;
+    v_bizsathi_sku := null;
+$legacy_identity$;
   v_legacy_variant_block_pooled text := $legacy_pooled$
     IF v_bizsathi_product_id IS NOT NULL THEN
       SELECT count(*) INTO v_mapped_variant_count
@@ -140,30 +145,26 @@ begin
     raise exception 'Expected one of the verified legacy variant identity blocks was not found; refusing an unsafe checkout patch';
   end if;
 
-  if position(
-    '  v_bizsathi_product_id uuid;' || chr(10) ||
-    '  v_bizsathi_variant_id uuid;' || chr(10) ||
-    '  v_bizsathi_sku text;' || chr(10) ||
-    '  v_mapped_variant_count integer;'
-    in v_definition)>0 then
-    v_definition:=replace(v_definition,
-      '  v_bizsathi_product_id uuid;' || chr(10) ||
-      '  v_bizsathi_variant_id uuid;' || chr(10) ||
-      '  v_bizsathi_sku text;' || chr(10) ||
-      '  v_mapped_variant_count integer;',
-      '  v_source_sku text;' || chr(10) ||
-      '  v_mapped_variant_count integer;');
-  elsif position(
-    '  v_mapped_variant_count integer;'
-    in v_definition)>0 then
-    -- The repository baseline already removed the legacy identity variables.
-    -- Add only the Management SKU variable required by the replacement block.
-    v_definition:=replace(v_definition,
-      '  v_mapped_variant_count integer;',
-      '  v_source_sku text;' || chr(10) ||
-      '  v_mapped_variant_count integer;');
-  else
-    raise exception 'Expected checkout variable declaration was not found; refusing an unsafe checkout patch';
+  -- The pooled-size patch from migration 0027 replaces only the IF block;
+  -- its three legacy identity assignments remain immediately before that block.
+  -- Remove them only after the complete supported block has been matched/replaced.
+  v_definition:=replace(v_definition,v_legacy_identity_assignments,'');
+
+  -- pg_get_functiondef may emit tabs or spaces in declaration indentation.
+  -- Remove the three obsolete declarations by anchored line pattern, then add
+  -- the Management SKU variable beside the retained mapping-count declaration.
+  v_definition:=regexp_replace(v_definition,
+    E'(?m)^[ \\t]*v_bizsathi_product_id uuid;[ \\t]*\\n','', 'g');
+  v_definition:=regexp_replace(v_definition,
+    E'(?m)^[ \\t]*v_bizsathi_variant_id uuid;[ \\t]*\\n','', 'g');
+  v_definition:=regexp_replace(v_definition,
+    E'(?m)^[ \\t]*v_bizsathi_sku text;[ \\t]*\\n','', 'g');
+  if position('v_mapped_variant_count integer;' in v_definition)=0 then
+    raise exception 'Expected checkout mapping-count declaration was not found; refusing an unsafe checkout patch';
+  end if;
+  if position('v_source_sku text;' in v_definition)=0 then
+    v_definition:=replace(v_definition,'v_mapped_variant_count integer;',
+      'v_source_sku text;' || chr(10) || '  v_mapped_variant_count integer;');
   end if;
   -- Normalize any remaining legacy identity references individually.
   -- The combined tuple replacement above handles the expected baseline; these
