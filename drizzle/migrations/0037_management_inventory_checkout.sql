@@ -78,6 +78,40 @@ $legacy_variant$;
                    THEN 0 ELSE 1 END
      LIMIT 1;
 $management_variant$;
+  v_legacy_variant_block_pooled text := $legacy_pooled$
+    IF v_bizsathi_product_id IS NOT NULL THEN
+      SELECT count(*) INTO v_mapped_variant_count
+        FROM public.product_variants pv
+       WHERE pv.product_id = v_product.id
+         AND pv.bizsathi_variant_id IS NOT NULL
+         AND pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
+         AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), '');
+      IF v_mapped_variant_count = 0 THEN
+        SELECT count(*) INTO v_mapped_variant_count
+          FROM public.product_variants pv
+         WHERE pv.product_id = v_product.id
+           AND pv.bizsathi_variant_id IS NOT NULL
+           AND pv.size IS NULL AND pv.color IS NULL;
+      END IF;
+      IF v_mapped_variant_count <> 1 THEN
+        RAISE EXCEPTION 'Inventory mapping is missing or ambiguous for %; please contact the store', v_product.name;
+      END IF;
+      SELECT pv.bizsathi_variant_id, pv.sku
+        INTO v_bizsathi_variant_id, v_bizsathi_sku
+        FROM public.product_variants pv
+       WHERE pv.product_id = v_product.id
+         AND pv.bizsathi_variant_id IS NOT NULL
+         AND (
+           (pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
+            AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), ''))
+           OR (pv.size IS NULL AND pv.color IS NULL)
+         )
+       ORDER BY CASE WHEN pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
+                       AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), '')
+                     THEN 0 ELSE 1 END
+       LIMIT 1;
+    END IF;
+$legacy_pooled$;
 begin
   if to_regprocedure('public.place_order(text,text,jsonb,jsonb,text,uuid)') is null then
     raise exception 'Expected six-argument place_order RPC was not found; refusing an unsafe checkout patch';
@@ -91,10 +125,16 @@ begin
   end if;
   v_definition:=replace(v_definition,v_legacy_product_gate,'');
 
-  if position(v_legacy_variant_block in v_definition)=0 then
-    raise exception 'Expected legacy variant identity block was not found; refusing an unsafe checkout patch';
+  if position(v_legacy_variant_block in v_definition)>0 then
+    v_definition:=replace(v_definition,v_legacy_variant_block,v_management_variant_block);
+  elsif position(v_legacy_variant_block_pooled in v_definition)>0 then
+    -- Earlier repository migrations install a pooled-size fallback. Preserve
+    -- the same exact-match-first / single-generic-fallback semantics in the
+    -- Management SKU lookup. Never patch a function with an unknown body.
+    v_definition:=replace(v_definition,v_legacy_variant_block_pooled,v_management_variant_block);
+  else
+    raise exception 'Expected one of the verified legacy variant identity blocks was not found; refusing an unsafe checkout patch';
   end if;
-  v_definition:=replace(v_definition,v_legacy_variant_block,v_management_variant_block);
 
   v_definition:=replace(v_definition,
     '  v_bizsathi_product_id uuid;' || chr(10) ||
