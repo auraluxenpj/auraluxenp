@@ -31,13 +31,6 @@ $legacy_config$;
          AND pv.bizsathi_variant_id IS NOT NULL
          AND pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
          AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), '');
-      IF v_mapped_variant_count = 0 THEN
-        SELECT count(*) INTO v_mapped_variant_count
-          FROM public.product_variants pv
-         WHERE pv.product_id = v_product.id
-           AND pv.bizsathi_variant_id IS NOT NULL
-           AND pv.size IS NULL AND pv.color IS NULL;
-      END IF;
       IF v_mapped_variant_count <> 1 THEN
         RAISE EXCEPTION 'Inventory mapping is missing or ambiguous for %; please contact the store', v_product.name;
       END IF;
@@ -46,15 +39,8 @@ $legacy_config$;
         FROM public.product_variants pv
        WHERE pv.product_id = v_product.id
          AND pv.bizsathi_variant_id IS NOT NULL
-         AND (
-           (pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
-            AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), ''))
-           OR (pv.size IS NULL AND pv.color IS NULL)
-         )
-       ORDER BY CASE WHEN pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
-                       AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), '')
-                     THEN 0 ELSE 1 END
-       LIMIT 1;
+         AND pv.size IS NOT DISTINCT FROM nullif(coalesce(v_item->>'size', ''), '')
+         AND pv.color IS NOT DISTINCT FROM nullif(coalesce(v_item->>'color', ''), '');
     END IF;
 $legacy_variant$;
   v_management_variant_block text := $management_variant$
