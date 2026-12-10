@@ -136,13 +136,31 @@ begin
     raise exception 'Expected one of the verified legacy variant identity blocks was not found; refusing an unsafe checkout patch';
   end if;
 
-  v_definition:=replace(v_definition,
+  if position(
     '  v_bizsathi_product_id uuid;' || chr(10) ||
     '  v_bizsathi_variant_id uuid;' || chr(10) ||
     '  v_bizsathi_sku text;' || chr(10) ||
-    '  v_mapped_variant_count integer;',
-    '  v_source_sku text;' || chr(10) ||
-    '  v_mapped_variant_count integer;');
+    '  v_mapped_variant_count integer;'
+    in v_definition)>0 then
+    v_definition:=replace(v_definition,
+      '  v_bizsathi_product_id uuid;' || chr(10) ||
+      '  v_bizsathi_variant_id uuid;' || chr(10) ||
+      '  v_bizsathi_sku text;' || chr(10) ||
+      '  v_mapped_variant_count integer;',
+      '  v_source_sku text;' || chr(10) ||
+      '  v_mapped_variant_count integer;');
+  elsif position(
+    '  v_mapped_variant_count integer;'
+    in v_definition)>0 then
+    -- The repository baseline already removed the legacy identity variables.
+    -- Add only the Management SKU variable required by the replacement block.
+    v_definition:=replace(v_definition,
+      '  v_mapped_variant_count integer;',
+      '  v_source_sku text;' || chr(10) ||
+      '  v_mapped_variant_count integer;');
+  else
+    raise exception 'Expected checkout variable declaration was not found; refusing an unsafe checkout patch';
+  end if;
   v_definition:=replace(v_definition,
     'v_bizsathi_product_id, v_bizsathi_variant_id, v_bizsathi_sku',
     'NULL, NULL, v_source_sku');
