@@ -1,6 +1,7 @@
 import { supabaseAdmin } from '@/integrations/supabase/client.server';
+import { managementAdmin } from '@/integrations/supabase/management-client.server';
 
-const MANAGEMENT_BUSINESS_ID = '67580a14-9363-4deb-a35d-2fae62556ddd';
+const MANAGEMENT_BUSINESS_ID = 'c8d01254-6199-4b3b-85b6-88749d5e7118';
 const WEBSITE_EXTERNAL_BUSINESS_ID = '172a26b6-619d-47a4-a426-0f0d748fd89e';
 const WEBSITE_EXTERNAL_BRANCH_ID = '3d99e45a-d616-4983-986e-fbc5f934addd';
 
@@ -22,7 +23,7 @@ function managementConfig() {
 }
 
 function managementRpcClient(): RpcClient {
-  const client = supabaseAdmin as unknown as ManagementSchemaClient;
+  const client = managementAdmin as unknown as ManagementSchemaClient;
   return client.schema('auraluxe_mgmt');
 }
 
@@ -220,8 +221,8 @@ export async function expireManagementReservations(limit = 500): Promise<number>
 }
 
 export async function syncManagementProductGallery(websiteProductId: string, images: string[]) {
-  const businessId = '67580a14-9363-4deb-a35d-2fae62556ddd';
-  const { data: profile, error: profileError } = await supabaseAdmin
+  const businessId = MANAGEMENT_BUSINESS_ID;
+  const { data: profile, error: profileError } = await managementAdmin
     .schema('auraluxe_mgmt')
     .from('website_product_storefront_profiles')
     .select('id')
@@ -231,7 +232,7 @@ export async function syncManagementProductGallery(websiteProductId: string, ima
   if (profileError) throw new Error('Could not verify the Management storefront profile');
   if (!profile) return { synced: false, reason: 'not_imported' as const };
 
-  const { data, error } = await supabaseAdmin
+  const { data, error } = await managementAdmin
     .schema('auraluxe_mgmt')
     .rpc('sync_website_product_gallery', {
       p_business_id: businessId,
