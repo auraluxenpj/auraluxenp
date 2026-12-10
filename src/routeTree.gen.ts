@@ -348,6 +348,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/purchases': typeof AuthenticatedAdminPurchasesRouteWithChildren
   '/_authenticated/admin/settings': typeof AuthenticatedAdminSettingsRoute
   '/api/public/inventory-sync': typeof ApiPublicInventorySyncRoute
+  '/api/public/bizsathi-inventory-auth': typeof ApiPublicBizsathiInventoryAuthRoute
   '/shop/product/$slug': typeof ShopProductSlugRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/admin/khata/$id': typeof AuthenticatedAdminKhataIdRoute
@@ -460,6 +461,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/purchases'
     | '/_authenticated/admin/settings'
     | '/api/public/inventory-sync'
+    | '/api/public/bizsathi-inventory-auth'
     | '/shop/product/$slug'
     | '/_authenticated/admin/'
     | '/_authenticated/admin/khata/$id'
