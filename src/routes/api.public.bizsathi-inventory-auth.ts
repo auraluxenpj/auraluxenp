@@ -36,7 +36,7 @@ export const Route = createFileRoute('/api/public/bizsathi-inventory-auth')({
 
         const authorization = request.headers.get('authorization') ?? '';
         const supplied = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
-        if (!supplied || /[\\s,]/.test(supplied) || !equalSecret(expected, supplied)) {
+        if (!supplied || /[\s,]/.test(supplied) || !equalSecret(expected, supplied)) {
           return json({ error: 'Unauthorized' }, 401);
         }
 
