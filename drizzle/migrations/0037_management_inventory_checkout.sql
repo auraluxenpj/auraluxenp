@@ -133,12 +133,9 @@ begin
   end if;
   v_definition:=replace(v_definition,v_legacy_product_gate,'');
 
-  -- The pooled legacy checkout has a separate BizSathi identity assignment
-  -- before its variant lookup. Remove it as well; the Management SKU block
-  -- below supplies source_sku and new order rows keep legacy IDs NULL.
-  if position(v_legacy_identity_assignments in v_definition)>0 then
-    v_definition:=replace(v_definition,v_legacy_identity_assignments,'');
-  end if;
+  -- Replace the complete legacy variant identity block in one operation.
+  -- Do not strip its assignment prefix first: doing so prevents the exact
+  -- legacy-block safety check below from matching the checkout function.
 
   if position(v_legacy_variant_block in v_definition)>0 then
     v_definition:=replace(v_definition,v_legacy_variant_block,v_management_variant_block);
