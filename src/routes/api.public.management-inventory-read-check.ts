@@ -22,12 +22,15 @@ function json(body: unknown, status = 200): Response {
  * Temporary staging-only diagnostic. Fixed non-existent SKU ensures this
  * exercises Management service-role authentication and the read RPC without
  * exposing or changing any real inventory.
+ *
+ * Uses a dedicated diagnostic secret so rotating/testing it cannot affect
+ * the shared Website <-> BizSathi integration credential.
  */
 export const Route = createFileRoute('/api/public/management-inventory-read-check')({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const expected = process.env['WEBSITE_INVENTORY_SYNC_SECRET'];
+        const expected = process.env['MANAGEMENT_READ_CHECK_SECRET'];
         if (!expected || expected.length < 24) {
           return json({ ok: false, error: 'Diagnostic is not configured' }, 503);
         }
