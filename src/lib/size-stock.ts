@@ -4,6 +4,15 @@ export type VariantStockRow = { size: string | null; color: string | null; stock
 
 export type SizeStock = { size: string; stock: number | null };
 
+/** Inventory variant sizes are authoritative when size-labelled rows exist. */
+export function sizesForInventory(
+  product: Pick<Product, "sizes">,
+  variants: VariantStockRow[],
+): string[] {
+  const inventorySizes = [...new Set(variants.map((variant) => variant.size?.trim()).filter((size): size is string => Boolean(size)))];
+  return inventorySizes.length ? inventorySizes : [...(product.sizes ?? [])];
+}
+
 /**
  * Total stock held for a size, summed over every colour variant. When a
  * colour is given, only variants carrying that colour are counted, so the
@@ -34,7 +43,7 @@ export function sizeStocks(
   product: Pick<Product, "sizes" | "stock">,
   variants: VariantStockRow[],
 ): SizeStock[] | null {
-  const sizes = product.sizes ?? [];
+  const sizes = sizesForInventory(product, variants);
   if (!variants.length || !sizes.length) return null;
   if (!variants.some((v) => v.size && v.size.trim())) return null;
   return sizes.map((s) => ({ size: s, stock: stockForSize(variants, s) }));
