@@ -55,7 +55,7 @@ export const Route = createFileRoute('/api/public/auraluxe-size-catalogue')({
           || row.sizes.some((size) => typeof size !== 'string' || !size.trim() || size.length > 30)) {
           throw new Error('Mapped size catalogue contains invalid or duplicate product data');
         }
-        const normalizedSizes = row.sizes.map((size) => size.toLocaleLowerCase());
+        const normalizedSizes = row.sizes.map((size) => size.toLowerCase());
         if (new Set(normalizedSizes).size !== normalizedSizes.length) {
           throw new Error('Mapped size catalogue contains duplicate size labels');
         }
