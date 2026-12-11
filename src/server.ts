@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { runManagementInventoryReconciliation } from "./lib/management-inventory-reconciler.server";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -57,5 +58,26 @@ export default {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
     }
+  },
+
+  async scheduled(_event: { cron?: string }, _env: unknown, ctx: { waitUntil: (promise: Promise<unknown>) => void }) {
+    ctx.waitUntil((async () => {
+      try {
+        const result = await runManagementInventoryReconciliation();
+        console.log(JSON.stringify({
+          event: "management_inventory_expiry_reconciliation",
+          status: "success",
+          ...result,
+          processed_at: new Date().toISOString(),
+        }));
+      } catch (error) {
+        console.error(JSON.stringify({
+          event: "management_inventory_expiry_reconciliation",
+          status: "error",
+          message: error instanceof Error ? error.message : "Unknown reconciliation failure",
+        }));
+        throw error;
+      }
+    })());
   },
 };
