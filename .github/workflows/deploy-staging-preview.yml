@@ -50,6 +50,7 @@ jobs:
       STAGING_SUPABASE_URL: https://jnzqxmsukrmjwonqklna.supabase.co
       STAGING_MANAGEMENT_SUPABASE_URL: https://vtqrygqprjvlytwjdpov.supabase.co
       STAGING_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.STAGING_SUPABASE_PUBLISHABLE_KEY }}
+      STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL: ${{ secrets.STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
