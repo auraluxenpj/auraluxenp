@@ -15,21 +15,44 @@ jobs:
   publish:
     if: ${{ inputs.confirm == 'RUN_STAGING_PUBLICATION_PUBLISHER' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 5
     steps:
-      - name: Validate staging secret is configured
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Validate staging credentials
         env:
           SYNC_SECRET: ${{ secrets.STAGING_WEBSITE_INVENTORY_SYNC_SECRET }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           set -euo pipefail
-          if [ -z "${SYNC_SECRET:-}" ]; then
-            echo "::error::Staging publisher secret is not configured."
+          if [ -z "${SYNC_SECRET:-}" ] || [ "${#SYNC_SECRET}" -lt 24 ]; then
+            echo "::error::Staging publisher secret is missing or invalid."
             exit 1
           fi
-          if [ "${#SYNC_SECRET}" -lt 24 ]; then
-            echo "::error::Staging publisher secret is invalid."
+          if [[ "$SYNC_SECRET" =~ [[:space:],] ]]; then
+            echo "::error::Staging publisher secret contains unsupported whitespace or commas."
             exit 1
           fi
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo "::error::Cloudflare deployment token is not configured."
+            exit 1
+          fi
+
+      - name: Align Auraluxe staging Worker secret with GitHub Actions secret
+        env:
+          SYNC_SECRET: ${{ secrets.STAGING_WEBSITE_INVENTORY_SYNC_SECRET }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 2a5ced50e8aafc5fbc9b0329cf25f84e
+        run: |
+          set -euo pipefail
+          printf '%s' "$SYNC_SECRET" | bunx --yes wrangler@4 secret put WEBSITE_INVENTORY_SYNC_SECRET --name auraluxenp-staging --config wrangler.jsonc
+
       - name: Call Auraluxe staging publisher
         env:
           SYNC_SECRET: ${{ secrets.STAGING_WEBSITE_INVENTORY_SYNC_SECRET }}
