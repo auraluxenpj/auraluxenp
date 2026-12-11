@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/deploy-staging-preview.yml'
       - 'src/**'
+      - 'workers/**'
       - 'package.json'
       - 'bun.lock'
       - 'bun.lockb'
@@ -41,7 +42,7 @@ jobs:
 
   deploy-staging:
     needs: validate
-    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/chore/auraluxe-management-inventory-integration' || github.ref == 'refs/heads/feat/staging-bizsathi-inventory-auth-probe' || github.ref == 'refs/heads/fix/bidirectional-publication-staging' || github.ref == 'refs/heads/feat/inventory-authoritative-storefront-size-options')) || (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'chore/auraluxe-management-inventory-integration' || github.event.pull_request.head.ref == 'feat/staging-bizsathi-inventory-auth-probe' || github.event.pull_request.head.ref == 'fix/bidirectional-publication-staging' || github.event.pull_request.head.ref == 'feat/inventory-authoritative-storefront-size-options') && github.event.pull_request.head.repo.full_name == github.repository)
+    if: (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/chore/auraluxe-management-inventory-integration' || github.ref == 'refs/heads/feat/staging-bizsathi-inventory-auth-probe' || github.ref == 'refs/heads/fix/bidirectional-publication-staging' || github.ref == 'refs/heads/feat/inventory-authoritative-storefront-size-options')) || (github.event_name == 'pull_request' && (github.event.pull_request.head.ref == 'chore/auraluxe-management-inventory-integration' || github.event.pull_request.head.ref == 'feat/staging-bizsathi-inventory-auth-probe' || github.event.pull_request.head.ref == 'fix/bidirectional-publication-staging' || github.event.pull_request.head.ref == 'feat/inventory-authoritative-storefront-size-options' || github.event.pull_request.head.ref == 'feat/staging-expiry-order-reconciliation') && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -67,19 +68,19 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ env.STAGING_SUPABASE_PUBLISHABLE_KEY }}
           SUPABASE_URL: ${{ env.STAGING_SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ env.STAGING_SUPABASE_PUBLISHABLE_KEY }}
-      - name: Deploy isolated staging Worker
+      - name: Deploy isolated staging Worker with explicit Cron entrypoint
         run: |
           set -euo pipefail
           if [ -z "${STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL:-}" ]; then
             echo "::error::STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL is required; refusing production fallback."
             exit 1
           fi
-          case "$STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL" in
+          case "${STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL}" in
             https://bizsathi-migration.auraluxe26.workers.dev/*|https://www.auraluxe.com.np/*)
               echo "::error::Production receiver is forbidden in staging."
               exit 1 ;;
           esac
-          bunx --yes wrangler@4 deploy .output/server/index.mjs \
+          bunx --yes wrangler@4 deploy workers/auraluxe-worker-entry.ts \
             --config wrangler.jsonc \
             --assets .output/public \
             --name auraluxenp-staging \

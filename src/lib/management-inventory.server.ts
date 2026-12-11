@@ -207,21 +207,6 @@ export async function acceptManagementInventoryReturn(input: {
   });
 }
 
-export async function expireManagementReservations(limit = 500): Promise<number> {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 2000) {
-    throw new Error('Invalid reservation expiry batch size');
-  }
-  const config = managementConfig();
-  const result = await managementRpc('expire_website_inventory_reservations', {
-    p_business_id: config.businessId,
-    p_limit: limit,
-  });
-  if (typeof result !== 'number') {
-    throw new Error('Management returned an invalid reservation expiry result');
-  }
-  return result;
-}
-
 export async function syncManagementProductGallery(websiteProductId: string, images: string[]) {
   const businessId = MANAGEMENT_BUSINESS_ID;
   const { data: profile, error: profileError } = await managementAdmin
@@ -313,29 +298,6 @@ export async function cancelWebsiteInventoryProof(operationId: string): Promise<
     _operation_id: operationId,
   });
   if (error) throw new Error('Could not cancel Management inventory reservation proof');
-}
-
-export async function reconcileExpiredCheckoutOrders(): Promise<{
-  processed: number;
-  cancelledPendingOrders: number;
-}> {
-  const admin = supabaseAdmin as unknown as {
-    rpc: (name: string, args?: Record<string, unknown>) => Promise<{
-      data: unknown;
-      error: { message: string } | null;
-    }>;
-  };
-  const { data, error } = await admin.rpc('reconcile_expired_management_checkout_orders', {
-    p_limit: 500,
-  });
-  if (error || !data || typeof data !== 'object') {
-    throw new Error('Could not reconcile expired Management checkout reservations');
-  }
-  const result = data as { processed?: unknown; cancelledPendingOrders?: unknown };
-  return {
-    processed: typeof result.processed === 'number' ? result.processed : 0,
-    cancelledPendingOrders: typeof result.cancelledPendingOrders === 'number' ? result.cancelledPendingOrders : 0,
-  };
 }
 
 export async function deriveInventoryOperationId(key: string): Promise<string> {
