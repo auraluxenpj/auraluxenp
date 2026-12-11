@@ -576,6 +576,7 @@ jobs:
           DO $test$
           DECLARE
             product_id uuid;
+            incomplete_product_id uuid;
             before_count integer;
             after_count integer;
           BEGIN
@@ -620,6 +621,27 @@ jobs:
                AND payload->>'publication_only'='true';
             IF before_count <> after_count THEN
               RAISE EXCEPTION 'BizSathi-origin publication updates must not echo back to BizSathi';
+            END IF;
+
+            SELECT id INTO incomplete_product_id
+              FROM public.products
+             WHERE slug='management-checkout-test'
+             LIMIT 1;
+            IF incomplete_product_id IS NULL THEN
+              RAISE EXCEPTION 'Expected unmapped Management checkout fixture is missing';
+            END IF;
+            SELECT count(*) INTO before_count
+              FROM public.bizsathi_catalogue_outbox
+             WHERE sku='AL-MANAGEMENT-CHECKOUT-001'
+               AND payload->>'publication_only'='true';
+            PERFORM set_config('app.catalogue_sync_origin','',true);
+            UPDATE public.products SET is_published=true WHERE id=incomplete_product_id;
+            SELECT count(*) INTO after_count
+              FROM public.bizsathi_catalogue_outbox
+             WHERE sku='AL-MANAGEMENT-CHECKOUT-001'
+               AND payload->>'publication_only'='true';
+            IF after_count <> before_count THEN
+              RAISE EXCEPTION 'Incomplete product/variant mapping must not emit a partial publication event';
             END IF;
           END
           $test$;
