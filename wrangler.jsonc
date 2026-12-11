@@ -6,6 +6,10 @@
     "nodejs_compat_populate_process_env",
     "global_fetch_strictly_public"
   ],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
   // These are public Supabase project settings required by authenticated
   // TanStack Start server functions. Never put service-role keys here.
   "vars": {
