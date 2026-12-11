@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/deploy-staging-preview.yml'
       - 'src/**'
+      - 'workers/**'
       - 'package.json'
       - 'bun.lock'
       - 'bun.lockb'
@@ -67,19 +68,19 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ env.STAGING_SUPABASE_PUBLISHABLE_KEY }}
           SUPABASE_URL: ${{ env.STAGING_SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ env.STAGING_SUPABASE_PUBLISHABLE_KEY }}
-      - name: Deploy isolated staging Worker
+      - name: Deploy isolated staging Worker with explicit Cron entrypoint
         run: |
           set -euo pipefail
           if [ -z "${STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL:-}" ]; then
             echo "::error::STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL is required; refusing production fallback."
             exit 1
           fi
-          case "$STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL" in
+          case "${STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL}" in
             https://bizsathi-migration.auraluxe26.workers.dev/*|https://www.auraluxe.com.np/*)
               echo "::error::Production receiver is forbidden in staging."
               exit 1 ;;
           esac
-          bunx --yes wrangler@4 deploy .output/server/index.mjs \
+          bunx --yes wrangler@4 deploy workers/auraluxe-worker-entry.ts \
             --config wrangler.jsonc \
             --assets .output/public \
             --name auraluxenp-staging \
