@@ -239,67 +239,7 @@ $stock_guard$;
 comment on table public.website_inventory_authority is
   'Singleton stock-authority switch. When enabled, Auraluxe Management owns stock; storefront checkout requires a server-registered Management reservation proof.';
 
--- Scheduled reconciliation: once a Management reservation expires, cancel only
--- its matching still-pending storefront order. Do not touch paid/confirmed orders
--- or POS sales. Unmatched/ambiguous operations remain available for manual review.
-create or replace function public.reconcile_expired_management_checkout_orders(
-  p_limit integer default 500
-) returns jsonb
-language plpgsql
-security definer
-set search_path='public','auraluxe_mgmt'
-as $reconcile$
-declare
-  v_processed integer:=0;
-  v_cancelled integer:=0;
-begin
-  if coalesce(auth.role(),'')<>'service_role' then
-    raise exception 'Service role required' using errcode='42501';
-  end if;
-  if p_limit is null or p_limit not between 1 and 2000 then
-    raise exception 'Invalid reconciliation batch size' using errcode='22023';
-  end if;
-
-  with due as materialized (
-    select r.business_id,r.id,r.external_reference
-      from auraluxe_mgmt.website_inventory_reservations r
-     where r.status='expired'
-       and r.expiry_reconciled_at is null
-       and exists (
-         select 1 from public.orders o
-          where o.inventory_operation_id=r.id
-            and o.checkout_key=r.external_reference
-       )
-     order by r.finalized_at nulls first,r.id
-     limit p_limit
-     for update of r skip locked
-  ),
-  cancelled as (
-    update public.orders o
-       set status='cancelled'
-      from due d
-     where o.inventory_operation_id=d.id
-       and o.checkout_key=d.external_reference
-       and o.status='pending'
-    returning o.id
-  ),
-  marked as (
-    update auraluxe_mgmt.website_inventory_reservations r
-       set expiry_reconciled_at=now()
-      from due d
-     where r.business_id=d.business_id and r.id=d.id
-    returning r.id
-  )
-  select (select count(*) from marked)::integer,
-         (select count(*) from cancelled)::integer
-    into v_processed,v_cancelled;
-
-  return jsonb_build_object('processed',v_processed,'cancelledPendingOrders',v_cancelled);
-end;
-$reconcile$;
-
-revoke all on function public.reconcile_expired_management_checkout_orders(integer)
-  from public,anon,authenticated;
-grant execute on function public.reconcile_expired_management_checkout_orders(integer)
-  to service_role;
-
+-- Expiry reconciliation is intentionally not implemented as SQL in the Website
+-- database: Management and Website are separate Supabase projects, and this
+-- database has no auraluxe_mgmt schema. A server-side scheduled worker must
+-- coordinate Management reservation expiry with Website pending-order cleanup.
