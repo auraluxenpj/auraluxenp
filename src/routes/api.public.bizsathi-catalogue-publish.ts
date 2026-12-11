@@ -48,7 +48,7 @@ export const Route = createFileRoute('/api/public/bizsathi-catalogue-publish')({
       const url = receiverUrl();
       const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
       db = supabaseAdmin as unknown as Db;
-      const claimed = await db.rpc('claim_bizsathi_catalogue_outbox', { _lease: lease, _limit: 25 });
+      const claimed = await db.rpc('claim_bizsathi_catalogue_outbox', { _lease: lease, _limit: 10 });
       if (claimed.error || !Array.isArray(claimed.data)) return json({ error: 'Publication outbox unavailable' }, 503);
       rows = claimed.data as OutboxRow[];
       let delivered = 0;
@@ -82,7 +82,10 @@ export const Route = createFileRoute('/api/public/bizsathi-catalogue-publish')({
         }
         const ack = await db.rpc('ack_bizsathi_catalogue_outbox', { _id: Number(row.id), _lease: lease });
         if (ack.error || ack.data !== true) {
-          await release(db, rows.slice(i + 1), lease, 'Publication acknowledgement failed');
+          console.error('[bizsathi-publication-publish] acknowledgement failed', {
+            id: row.id, sku: p.sku, error: ack.error?.message ?? null,
+          });
+          await release(db, rows.slice(i), lease, 'Publication acknowledgement failed');
           return json({ ok: false, delivered, blocked: true }, 503);
         }
         delivered += 1;
