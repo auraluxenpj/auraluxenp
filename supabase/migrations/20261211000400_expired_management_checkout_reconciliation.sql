@@ -87,7 +87,14 @@ begin
         continue;
       end if;
 
-      if v_order.status='pending' and v_order.payment_status='unpaid' then
+      if v_order.status='cancelled' and v_order.payment_status='unpaid' then
+        -- Idempotent retry after a previous Worker run committed the cancellation.
+        update public.website_inventory_reservation_proofs
+           set cancelled_at=coalesce(cancelled_at,now())
+         where operation_id=v_item.operation_id;
+        v_processed:=v_processed+1;
+        v_reconciled:=array_append(v_reconciled,v_item.operation_id);
+      elsif v_order.status='pending' and v_order.payment_status='unpaid' then
         update public.orders set status='cancelled'
          where id=v_order.id and status='pending' and payment_status='unpaid';
         update public.website_inventory_reservation_proofs
