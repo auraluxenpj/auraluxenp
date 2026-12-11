@@ -70,6 +70,15 @@ jobs:
       - name: Deploy isolated staging Worker
         run: |
           set -euo pipefail
+          if [ -z "${STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL:-}" ]; then
+            echo "::error::STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL is required; refusing production fallback."
+            exit 1
+          fi
+          case "$STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL" in
+            https://bizsathi-migration.auraluxe26.workers.dev/*|https://www.auraluxe.com.np/*)
+              echo "::error::Production receiver is forbidden in staging."
+              exit 1 ;;
+          esac
           bunx --yes wrangler@4 deploy .output/server/index.mjs \
             --config wrangler.jsonc \
             --assets .output/public \
@@ -77,5 +86,5 @@ jobs:
             --var "SUPABASE_URL:${STAGING_SUPABASE_URL}" \
             --var "SUPABASE_PUBLISHABLE_KEY:${STAGING_SUPABASE_PUBLISHABLE_KEY}" \
             --var "MANAGEMENT_SUPABASE_URL:${STAGING_MANAGEMENT_SUPABASE_URL}" \
-            --var "BIZSATHI_PUBLICATION_RECEIVER_URL:https://bizsathi-migration.auraluxe26.workers.dev/api/public/auraluxe-publication" \
+            --var "BIZSATHI_PUBLICATION_RECEIVER_URL:${STAGING_BIZSATHI_PUBLICATION_RECEIVER_URL}" \
             --var "AURALUXE_STAGING_AUTH_PROBE_ENABLED:true"
