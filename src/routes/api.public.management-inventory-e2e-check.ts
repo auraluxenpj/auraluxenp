@@ -50,6 +50,7 @@ export const Route = createFileRoute('/api/public/management-inventory-e2e-check
           p_external_branch_id: TEST.externalBranchId,
         };
         let reserved = false;
+        let step = 'website_variant_lookup';
 
         try {
           const { data: variants, error: variantError } = await supabaseAdmin
@@ -63,12 +64,13 @@ export const Route = createFileRoute('/api/public/management-inventory-e2e-check
             return json({ ok: false, step: 'website_variant_lookup', error: 'Test variant did not match expected fixture' }, 502);
           }
 
+          step = 'initial_stock_read';
           const { data: before, error: readError } = await rpc('read_website_stock_by_sku', {
             p_business_id: TEST.businessId, p_skus: [TEST.sku],
           });
           if (readError || !Array.isArray(before) || before[0]?.status !== 'available'
             || before[0]?.on_hand !== 5 || before[0]?.reserved !== 0 || before[0]?.available !== 5) {
-            return json({ ok: false, step: 'initial_stock_read', error: 'Test stock did not match expected fixture' }, 502);
+            return json({ ok: false, step, error: readError?.message ?? 'Test stock did not match expected fixture', code: readError?.code ?? null }, 502);
           }
 
           const reservationArgs = {
@@ -77,17 +79,20 @@ export const Route = createFileRoute('/api/public/management-inventory-e2e-check
             p_reference: reference,
             p_items: [{ sku: TEST.sku, quantity: 1 }],
           };
+          step = 'reserve';
           const first = await rpc('reserve_website_inventory', reservationArgs);
           if (first.error || first.data?.status !== 'reserved' || first.data?.duplicate !== false) {
-            return json({ ok: false, step: 'reserve', error: 'Test reservation failed' }, 502);
+            return json({ ok: false, step, error: first.error?.message ?? 'Test reservation returned an unexpected result', code: first.error?.code ?? null, result: first.data ?? null }, 502);
           }
           reserved = true;
 
+          step = 'reservation_replay';
           const replay = await rpc('reserve_website_inventory', reservationArgs);
           if (replay.error || replay.data?.status !== 'reserved' || replay.data?.duplicate !== true) {
             throw new Error('Reservation replay was not idempotent');
           }
 
+          step = 'held_stock_read';
           const { data: held, error: heldError } = await rpc('read_website_stock_by_sku', {
             p_business_id: TEST.businessId, p_skus: [TEST.sku],
           });
@@ -95,6 +100,7 @@ export const Route = createFileRoute('/api/public/management-inventory-e2e-check
             throw new Error('Reserved stock did not reconcile to 5 on hand / 1 reserved / 4 available');
           }
 
+          step = 'cancellation';
           const cancelled = await rpc('finalize_website_inventory', {
             ...bindingArgs, p_operation_id: operationId, p_action: 'cancel', p_reference: reference,
           });
@@ -103,6 +109,7 @@ export const Route = createFileRoute('/api/public/management-inventory-e2e-check
           }
           reserved = false;
 
+          step = 'final_stock_read';
           const { data: released, error: releasedError } = await rpc('read_website_stock_by_sku', {
             p_business_id: TEST.businessId, p_skus: [TEST.sku],
           });
@@ -120,13 +127,14 @@ export const Route = createFileRoute('/api/public/management-inventory-e2e-check
             cancellation: 'passed',
             finalStock: { onHand: 5, reserved: 0, available: 5 },
           });
-        } catch {
+        } catch (error) {
+          const diagnostic = error instanceof Error ? error.message : 'Unknown staging E2E error';
           if (reserved) {
             await rpc('finalize_website_inventory', {
               ...bindingArgs, p_operation_id: operationId, p_action: 'cancel', p_reference: reference,
             });
           }
-          return json({ ok: false, error: 'Staging inventory E2E test failed; cleanup cancellation was attempted' }, 502);
+          return json({ ok: false, step, error: diagnostic, cleanup: reserved ? 'cancellation_attempted' : 'not_required' }, 502);
         }
       },
     },
