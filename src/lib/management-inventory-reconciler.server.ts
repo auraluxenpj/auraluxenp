@@ -101,10 +101,13 @@ export async function runManagementInventoryReconciliation() {
 
   const requested = new Set(operations.map((item) => item.operation_id));
   const reconciled = [...new Set(result.reconciledOperationIds)];
-  if (reconciled.some((id) => !isUuid(id) || !requested.has(id))
-      || result.blockedOperationIds.some((item) => !item || !isUuid(item.operationId)
-        || !requested.has(item.operationId) || typeof item.reason !== "string")) {
-    throw new Error("Website reconciliation RPC returned unexpected operation IDs.");
+  const blockedIds = result.blockedOperationIds.map((item) => item?.operationId);
+  if (reconciled.length !== result.processed
+      || reconciled.some((id) => !isUuid(id) || !requested.has(id))
+      || blockedIds.some((id) => !isUuid(id) || !requested.has(id))
+      || new Set([...reconciled, ...blockedIds]).size !== operations.length
+      || result.blockedOperationIds.some((item) => typeof item.reason !== "string")) {
+    throw new Error("Website reconciliation RPC returned an incomplete or unexpected operation result.");
   }
 
   if (reconciled.length > 0) {
