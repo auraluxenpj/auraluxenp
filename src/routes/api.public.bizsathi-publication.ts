@@ -34,15 +34,20 @@ export const Route = createFileRoute('/api/public/bizsathi-publication')({
     try {
       const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
       const db = supabaseAdmin as unknown as Db;
+      // Production RPC contract accepts the BizSathi identity pair and SKU.
+      // The Auraluxe IDs remain required at the HTTP boundary for event integrity,
+      // but the production function resolves its local row through BizSathi IDs.
       const result = await db.rpc('apply_bizsathi_publication', {
-        _auraluxe_product_id: parsed.auraluxe_product_id,
-        _auraluxe_variant_id: parsed.auraluxe_variant_id,
         _bizsathi_product_id: parsed.bizsathi_product_id,
         _bizsathi_variant_id: parsed.bizsathi_variant_id,
         _sku: parsed.sku,
         _published: parsed.published,
       });
-      if (result.error || result.data !== true) return json({ error: 'Publication mapping was not accepted' }, 409);
+      if (result.error) {
+        console.error('[bizsathi-publication] RPC rejected event', result.error.message);
+        return json({ error: 'Publication mapping was not accepted' }, 409);
+      }
+      if (result.data !== true) return json({ error: 'Publication mapping was not accepted' }, 409);
       return json({ ok: true });
     } catch (error) {
       console.error('[bizsathi-publication] receiver failed', error);
