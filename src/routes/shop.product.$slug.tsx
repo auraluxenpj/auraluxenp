@@ -299,7 +299,7 @@ function ProductDetail() {
   const comboEmpty = d.comboStock != null && d.comboStock <= 0 && (d.sizeTotalStock ?? 0) > 0;
   const outOfStock =
     product.stock <= 0 || d.allSizesSoldOut || (d.effectiveSize != null && d.sizeSoldOut);
-  const missingOptions = requiredOptionLabels(product, d.effectiveSize, d.effectiveColor);
+  const missingOptions = requiredOptionLabels(product, d.effectiveSize, d.effectiveColor, d.sizeOptions);
   const related = all.filter((p) => p.category_id === product.category_id && p.id !== product.id).slice(0, 3);
 
   const chosen = {
@@ -446,39 +446,24 @@ function ProductDetail() {
           {d.sizeOptions.length ? (
             <div className="mt-6">
               <p className="label-caps text-muted-foreground">{t("size")}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
+              <select
+                value={d.effectiveSize ?? ""}
+                disabled={variantsLoading || variantsError}
+                onChange={(event) => setSize(event.target.value || null)}
+                aria-label={t("size")}
+                className="mt-3 w-full rounded-xl border border-border bg-background px-4 py-3 text-sm"
+              >
+                <option value="">{t("pleaseSelectSize")}</option>
                 {d.sizeOptions.map((s) => {
                   const entry = d.sizeStocksList?.find((e) => e.size === s);
                   const soldOut = entry?.stock != null && entry.stock <= 0;
                   return (
-                    <button
-                      key={s}
-                      type="button"
-                      disabled={variantsLoading || variantsError || soldOut}
-                      aria-pressed={d.effectiveSize === s}
-                      onClick={() => setSize(s)}
-                      className={`flex min-w-[4.5rem] flex-col items-center rounded-full px-5 py-2 text-[12px] uppercase tracking-[0.15em] ${
-                        d.effectiveSize === s
-                          ? "bg-primary text-primary-foreground"
-                          : soldOut
-                            ? "glass text-muted-foreground/60"
-                            : "glass text-foreground/70"
-                      } ${soldOut ? "cursor-not-allowed" : ""}`}
-                    >
-                      <span className={soldOut ? "line-through" : ""}>{s}</span>
-                      {entry?.stock != null ? (
-                        <span
-                          className={`text-[10px] normal-case tracking-normal ${
-                            soldOut ? "text-destructive/80" : "text-muted-foreground"
-                          }`}
-                        >
-                          {sizeStockLabel(entry)}
-                        </span>
-                      ) : null}
-                    </button>
+                    <option key={s} value={s} disabled={soldOut}>
+                      {s}{entry?.stock != null ? ` — ${sizeStockLabel(entry)}` : ""}
+                    </option>
                   );
                 })}
-              </div>
+              </select>
               {d.sizeOptions.length > 1 && !size ? (
                 <p className="mt-2 text-xs text-destructive">{t("pleaseSelectSize")}</p>
               ) : null}
