@@ -58,8 +58,8 @@ jobs:
           SYNC_SECRET: ${{ secrets.STAGING_WEBSITE_INVENTORY_SYNC_SECRET }}
         run: |
           set -euo pipefail
-          curl --silent --show-error --fail-with-body --max-time 15 \\
-            -H "Authorization: Bearer ${SYNC_SECRET}" \\
+          curl --silent --show-error --fail-with-body --max-time 15 \
+            -H "Authorization: Bearer ${SYNC_SECRET}" \
             "https://auraluxenp-staging.auraluxe-nepalgunj.workers.dev/api/public/bizsathi-inventory-auth"
 
       - name: Call Auraluxe staging publisher
