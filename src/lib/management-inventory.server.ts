@@ -207,21 +207,6 @@ export async function acceptManagementInventoryReturn(input: {
   });
 }
 
-export async function expireManagementReservations(limit = 500): Promise<number> {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 2000) {
-    throw new Error('Invalid reservation expiry batch size');
-  }
-  const config = managementConfig();
-  const result = await managementRpc('expire_website_inventory_reservations', {
-    p_business_id: config.businessId,
-    p_limit: limit,
-  });
-  if (typeof result !== 'number') {
-    throw new Error('Management returned an invalid reservation expiry result');
-  }
-  return result;
-}
-
 export async function syncManagementProductGallery(websiteProductId: string, images: string[]) {
   const businessId = MANAGEMENT_BUSINESS_ID;
   const { data: profile, error: profileError } = await managementAdmin
