@@ -95,3 +95,6 @@ $restore_publication_sync$;
 
 COMMENT ON TRIGGER auraluxe_bizsathi_publication_outbox ON public.products IS
   'Publication-only Auraluxe to BizSathi sync. Inventory and order stock events are handled by Auraluxe Management.';
+
+REVOKE ALL ON FUNCTION public.enqueue_bizsathi_publication_from_product()
+  FROM PUBLIC, anon, authenticated;
