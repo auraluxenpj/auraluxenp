@@ -75,6 +75,6 @@ jobs:
             --name auraluxenp-staging \
             --var "SUPABASE_URL:${STAGING_SUPABASE_URL}" \
             --var "SUPABASE_PUBLISHABLE_KEY:${STAGING_SUPABASE_PUBLISHABLE_KEY}" \
-            --var "MANAGEMENT_SUPABASE_URL:${STAGING_MANAGEMENT_SUPABASE_URL}" \\
+            --var "MANAGEMENT_SUPABASE_URL:${STAGING_MANAGEMENT_SUPABASE_URL}" \
             --var "BIZSATHI_PUBLICATION_RECEIVER_URL:https://bizsathi-migration.auraluxe26.workers.dev/api/public/auraluxe-publication" \
             --var "AURALUXE_STAGING_AUTH_PROBE_ENABLED:true"
