@@ -43,7 +43,7 @@ export function sizeStocks(
   product: Pick<Product, "sizes" | "stock">,
   variants: VariantStockRow[],
 ): SizeStock[] | null {
-  const sizes = product.sizes ?? [];
+  const sizes = sizesForInventory(product, variants);
   if (!variants.length || !sizes.length) return null;
   if (!variants.some((v) => v.size && v.size.trim())) return null;
   return sizes.map((s) => ({ size: s, stock: stockForSize(variants, s) }));
