@@ -24,7 +24,7 @@ function json(body: unknown, status = 200) {
 
 export const Route = createFileRoute('/api/public/bizsathi-publication')({
   server: { handlers: { POST: async ({ request }) => {
-    const secret = process.env['WEBSITE_INVENTORY_SYNC_SECRET'] ?? '';
+    const secret = process.env['PUBLICATION_SYNC_SECRET'] ?? '';
     const auth = request.headers.get('authorization') ?? '';
     const supplied = auth.startsWith('Bearer ') ? auth.slice(7) : '';
     if (secret.length < 24 || !supplied || !equal(secret, supplied)) return json({ error: 'Unauthorized' }, 401);
