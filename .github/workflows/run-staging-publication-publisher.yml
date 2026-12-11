@@ -1,0 +1,43 @@
+name: Run Auraluxe staging publication publisher
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type RUN_STAGING_PUBLICATION_PUBLISHER to confirm
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: ${{ inputs.confirm == 'RUN_STAGING_PUBLICATION_PUBLISHER' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Validate staging secret is configured
+        env:
+          SYNC_SECRET: ${{ secrets.STAGING_WEBSITE_INVENTORY_SYNC_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SYNC_SECRET:-}" ]; then
+            echo "::error::Staging publisher secret is not configured."
+            exit 1
+          fi
+          if [ "${#SYNC_SECRET}" -lt 24 ]; then
+            echo "::error::Staging publisher secret is invalid."
+            exit 1
+          fi
+      - name: Call Auraluxe staging publisher
+        env:
+          SYNC_SECRET: ${{ secrets.STAGING_WEBSITE_INVENTORY_SYNC_SECRET }}
+        run: |
+          set -euo pipefail
+          curl --silent --show-error --fail-with-body --max-time 30 \
+            -X POST \
+            -H "Authorization: Bearer ${SYNC_SECRET}" \
+            -H "Content-Type: application/json" \
+            --data '{"action":"publish_outbox"}' \
+            "https://auraluxenp-staging.auraluxe-nepalgunj.workers.dev/api/public/bizsathi-catalogue-publish"
