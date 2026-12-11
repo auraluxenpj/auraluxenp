@@ -98,13 +98,13 @@ jobs:
           GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated, service_role;
           SQL
 
-      - name: Apply the 38 repository migrations to the temporary database
+      - name: Apply the 39 repository migrations to the temporary database
         run: |
           set -euo pipefail
           shopt -s nullglob
           migrations=(drizzle/migrations/[0-9][0-9][0-9][0-9]_*.sql)
-          if [ "${#migrations[@]}" -ne 38 ]; then
-            echo "Expected exactly 38 numbered SQL migrations; found ${#migrations[@]}."
+          if [ "${#migrations[@]}" -ne 39 ]; then
+            echo "Expected exactly 39 numbered SQL migrations; found ${#migrations[@]}."
             exit 1
           fi
           for migration in "${migrations[@]}"; do
@@ -541,11 +541,19 @@ jobs:
                WHERE NOT tgisinternal
                  AND tgname IN (
                    'order_items_enqueue_bizsathi_event',
-                   'orders_enqueue_bizsathi_state_event',
-                   'auraluxe_bizsathi_publication_outbox'
+                   'orders_enqueue_bizsathi_state_event'
                  )
             ) THEN
               RAISE EXCEPTION 'Retired BizSathi order/publication outbox triggers must be removed';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1
+                FROM pg_trigger t
+               WHERE t.tgrelid='public.products'::regclass
+                 AND t.tgname='auraluxe_bizsathi_publication_outbox'
+                 AND NOT t.tgisinternal
+            ) THEN
+              RAISE EXCEPTION 'Publication-only Auraluxe to BizSathi sync trigger must remain active';
             END IF;
             IF NOT EXISTS (
               SELECT 1
@@ -556,6 +564,62 @@ jobs:
                  AND has_function_privilege('service_role',p.oid,'EXECUTE')
             ) THEN
               RAISE EXCEPTION 'Server must retain permission to register reservation proofs';
+            END IF;
+          END
+          $test$;
+          SQL
+
+      - name: Verify Auraluxe publication-only sync is preserved without echo loops
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          DO $test$
+          DECLARE
+            product_id uuid;
+            before_count integer;
+            after_count integer;
+          BEGIN
+            SELECT id INTO product_id
+              FROM public.products
+             WHERE name='Shared Test One'
+             LIMIT 1;
+            IF product_id IS NULL THEN
+              RAISE EXCEPTION 'Expected shared-catalogue fixture is missing';
+            END IF;
+
+            PERFORM set_config('app.catalogue_sync_origin','',true);
+            SELECT count(*) INTO before_count
+              FROM public.bizsathi_catalogue_outbox
+             WHERE sku='SYNC-TEST-ONE'
+               AND payload->>'publication_only'='true';
+
+            UPDATE public.products SET is_published=true WHERE id=product_id;
+
+            SELECT count(*) INTO after_count
+              FROM public.bizsathi_catalogue_outbox
+             WHERE sku='SYNC-TEST-ONE'
+               AND payload->>'publication_only'='true';
+            IF after_count <> before_count + 1 THEN
+              RAISE EXCEPTION 'Auraluxe publication change must enqueue exactly one publication-only event';
+            END IF;
+            IF NOT EXISTS (
+              SELECT 1 FROM public.bizsathi_catalogue_outbox
+               WHERE sku='SYNC-TEST-ONE'
+                 AND payload->>'publication_only'='true'
+                 AND payload->>'published'='true'
+                 AND payload->>'auraluxe_product_id'=product_id::text
+            ) THEN
+              RAISE EXCEPTION 'Publication event must carry the exact Auraluxe product and published state';
+            END IF;
+
+            PERFORM set_config('app.catalogue_sync_origin','bizsathi',true);
+            UPDATE public.products SET is_published=false WHERE id=product_id;
+            SELECT count(*) INTO before_count
+              FROM public.bizsathi_catalogue_outbox
+             WHERE sku='SYNC-TEST-ONE'
+               AND payload->>'publication_only'='true';
+            IF before_count <> after_count THEN
+              RAISE EXCEPTION 'BizSathi-origin publication updates must not echo back to BizSathi';
             END IF;
           END
           $test$;
