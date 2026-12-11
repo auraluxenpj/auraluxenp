@@ -9,9 +9,10 @@ export function requiredOptionLabels(
   product: StorefrontProduct,
   size: string | null,
   color: string | null,
+  sizeOptions: string[] = product.sizes ?? [],
 ): string[] {
   const missing: string[] = [];
-  if ((product.sizes?.length ?? 0) > 1 && !size) missing.push("size");
+  if (sizeOptions.length > 1 && !size) missing.push("size");
   if ((product.colors?.length ?? 0) > 1 && !color) missing.push("colour");
   return missing;
 }
