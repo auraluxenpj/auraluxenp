@@ -9,6 +9,7 @@ const eventSchema = z.object({
   businessId: z.string().uuid(),
   branchId: z.string().uuid(),
   managementProductId: z.string().uuid(),
+  managementVariantId: z.string().uuid(),
   sku: z.string().trim().min(1).max(80),
   skuVersion: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
   delta: z.number().int().min(-1_000_000).max(1_000_000).refine(v => v !== 0),
@@ -78,7 +79,8 @@ export const Route = createFileRoute('/api/public/bizsathi-stock-event')({
         const result = await db.rpc('reconcile_bizsathi_stock_baseline', {
           _business_id: parsed.businessId,
           _branch_id: parsed.branchId,
-          _management_product_id: parsed.managementProductId,
+          _bizsathi_product_id: parsed.managementProductId,
+        _bizsathi_variant_id: parsed.managementVariantId,
           _auraluxe_product_id: parsed.auraluxeProductId,
           _auraluxe_variant_id: parsed.auraluxeVariantId,
           _sku: parsed.sku,
