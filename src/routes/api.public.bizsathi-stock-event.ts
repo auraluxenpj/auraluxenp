@@ -17,6 +17,24 @@ const eventSchema = z.object({
   occurredAt: z.string().datetime({ offset: true }),
 }).strict();
 
+const reconciliationSchema = z.object({
+  action: z.literal('reconcile_baseline'),
+  businessId: z.string().uuid(),
+  branchId: z.string().uuid(),
+  managementProductId: z.string().uuid(),
+  auraluxeProductId: z.string().uuid(),
+  auraluxeVariantId: z.string().uuid(),
+  sku: z.string().trim().min(1).max(80),
+  quantity: z.number().int().min(0).max(1_000_000),
+  managementLedgerQuantity: z.number().int().min(0).max(1_000_000),
+  expectedProductQuantity: z.number().int().min(0).max(1_000_000),
+  expectedVariantQuantity: z.number().int().min(0).max(1_000_000),
+  verificationReference: z.string().trim().min(1).max(200),
+  managementActorId: z.string().uuid(),
+}).strict();
+
+const requestSchema = z.union([eventSchema, reconciliationSchema]);
+
 type Db = {
   rpc: (name: string, args: Record<string, unknown>) => Promise<{
     data: unknown;
@@ -43,11 +61,11 @@ export const Route = createFileRoute('/api/public/bizsathi-stock-event')({
 
     const contentLength = Number(request.headers.get('content-length') ?? 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) return json({ error: 'Request too large' }, 413);
-    let parsed: z.infer<typeof eventSchema>;
+    let parsed: z.infer<typeof requestSchema>;
     try {
       const raw = await request.text();
       if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) return json({ error: 'Request too large' }, 413);
-      parsed = eventSchema.parse(JSON.parse(raw));
+      parsed = requestSchema.parse(JSON.parse(raw));
     } catch {
       return json({ error: 'Invalid stock event' }, 400);
     }
@@ -56,6 +74,30 @@ export const Route = createFileRoute('/api/public/bizsathi-stock-event')({
     try {
       const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
       const db = supabaseAdmin as unknown as Db;
+      if ('action' in parsed && parsed.action === 'reconcile_baseline') {
+        const result = await db.rpc('reconcile_bizsathi_stock_baseline', {
+          _business_id: parsed.businessId,
+          _branch_id: parsed.branchId,
+          _management_product_id: parsed.managementProductId,
+          _auraluxe_product_id: parsed.auraluxeProductId,
+          _auraluxe_variant_id: parsed.auraluxeVariantId,
+          _sku: parsed.sku,
+          _quantity: parsed.quantity,
+          _management_ledger_quantity: parsed.managementLedgerQuantity,
+          _expected_product_quantity: parsed.expectedProductQuantity,
+          _expected_variant_quantity: parsed.expectedVariantQuantity,
+          _verification_reference: parsed.verificationReference,
+          _management_actor_id: parsed.managementActorId,
+        });
+        if (result.error || !result.data || typeof result.data !== 'object') {
+          const detail = result.error?.message ?? '';
+          const status = /changed since review|already exists|events already exist|quantity|mapping|source identity/i.test(detail) ? 409 : 503;
+          console.warn('[bizsathi-stock-event] baseline reconciliation rejected', { managementProductId: parsed.managementProductId, status });
+          return json({ error: status === 409 ? 'Stock baseline reconciliation requires a fresh review' : 'Stock baseline reconciliation service unavailable' }, status);
+        }
+        return json({ ok: true, result: result.data });
+      }
+
       const result = await db.rpc('apply_bizsathi_stock_event', {
         _event_id: parsed.eventId,
         _source_table: parsed.sourceTable,
