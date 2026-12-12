@@ -64,6 +64,8 @@ describe('BizSathi stock event receiver', () => {
       _event_id: EVENT.eventId,
       _source_table: EVENT.sourceTable,
       _source_id: EVENT.sourceId,
+      _business_id: EVENT.businessId,
+      _branch_id: EVENT.branchId,
       _bizsathi_product_id: EVENT.bizsathiProductId,
       _bizsathi_variant_id: EVENT.bizsathiVariantId,
       _auraluxe_product_id: EVENT.auraluxeProductId,
