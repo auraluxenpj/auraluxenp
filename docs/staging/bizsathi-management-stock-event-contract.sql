@@ -25,6 +25,9 @@ ALTER TABLE public.bizsathi_stock_baselines
   ADD COLUMN management_product_id uuid NOT NULL,
   ADD CONSTRAINT bizsathi_stock_baselines_pkey PRIMARY KEY (management_product_id);
 
+ALTER TABLE public.bizsathi_stock_baselines
+  RENAME COLUMN bizsathi_ledger_quantity TO management_ledger_quantity;
+
 ALTER TABLE public.bizsathi_stock_events
   DROP CONSTRAINT bizsathi_stock_events_bizsathi_variant_id_sku_version_key,
   DROP COLUMN bizsathi_product_id,
@@ -109,7 +112,7 @@ BEGIN
 
   INSERT INTO public.bizsathi_stock_baselines(
     management_product_id,auraluxe_product_id,auraluxe_variant_id,
-    sku,baseline_quantity,bizsathi_ledger_quantity,last_version,verification_reference,verified_by
+    sku,baseline_quantity,management_ledger_quantity,last_version,verification_reference,verified_by
   ) VALUES (
     _management_product_id,_auraluxe_product_id,_auraluxe_variant_id,
     normalized_sku,_quantity,_management_ledger_quantity,_last_version,
