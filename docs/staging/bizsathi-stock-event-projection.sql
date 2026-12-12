@@ -122,6 +122,7 @@ CREATE OR REPLACE FUNCTION public.register_bizsathi_stock_baseline(
   _sku text,
   _quantity integer,
   _bizsathi_ledger_quantity integer,
+  _last_version bigint,
   _verification_reference text
 ) RETURNS jsonb
 LANGUAGE plpgsql
@@ -139,6 +140,7 @@ BEGIN
   END IF;
   IF _quantity IS NULL OR _quantity < 0
      OR _bizsathi_ledger_quantity IS DISTINCT FROM _quantity
+     OR _last_version IS NULL OR _last_version < 0
      OR coalesce(length(btrim(_verification_reference)),0) NOT BETWEEN 1 AND 200
      OR coalesce(length(normalized_sku),0) NOT BETWEEN 1 AND 80 THEN
     RAISE EXCEPTION 'Matching verified count, BizSathi ledger quantity and count reference are required';
@@ -164,6 +166,9 @@ BEGIN
      AND bizsathi_product_id=_bizsathi_product_id
    FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Approved Auraluxe/BizSathi product mapping is required'; END IF;
+  IF p.stock IS DISTINCT FROM _quantity THEN
+    RAISE EXCEPTION 'Auraluxe product stock does not match the verified SKU count; reconcile before baseline registration';
+  END IF;
 
   SELECT * INTO existing FROM public.bizsathi_stock_baselines
    WHERE bizsathi_variant_id=_bizsathi_variant_id FOR UPDATE;
@@ -184,12 +189,12 @@ BEGIN
     sku,baseline_quantity,bizsathi_ledger_quantity,last_version,verification_reference,verified_by
   ) VALUES (
     _bizsathi_product_id,_bizsathi_variant_id,_auraluxe_product_id,_auraluxe_variant_id,
-    normalized_sku,_quantity,_bizsathi_ledger_quantity,0,btrim(_verification_reference),auth.uid()
+    normalized_sku,_quantity,_bizsathi_ledger_quantity,_last_version,btrim(_verification_reference),auth.uid()
   );
   RETURN jsonb_build_object('ok',true,'duplicate',false,'baselineQuantity',_quantity);
 END;
 $$;
-REVOKE ALL ON FUNCTION public.register_bizsathi_stock_baseline(uuid,uuid,uuid,uuid,text,integer,integer,text)
+REVOKE ALL ON FUNCTION public.register_bizsathi_stock_baseline(uuid,uuid,uuid,uuid,text,integer,integer,bigint,text)
 FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.register_bizsathi_stock_baseline(uuid,uuid,uuid,uuid,text,integer,integer,text)
 TO authenticated;
