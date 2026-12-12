@@ -210,7 +210,7 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.register_bizsathi_stock_baseline(uuid,uuid,uuid,uuid,text,integer,integer,bigint,text)
 FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.register_bizsathi_stock_baseline(uuid,uuid,uuid,uuid,text,integer,integer,text)
+GRANT EXECUTE ON FUNCTION public.register_bizsathi_stock_baseline(uuid,uuid,uuid,uuid,text,integer,integer,bigint,text)
 TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.apply_bizsathi_stock_event(
