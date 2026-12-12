@@ -61,6 +61,8 @@ export const Route = createFileRoute('/api/public/bizsathi-stock-event')({
         _event_id: parsed.eventId,
         _source_table: parsed.sourceTable,
         _source_id: parsed.sourceId,
+        _business_id: parsed.businessId,
+        _branch_id: parsed.branchId,
         _bizsathi_product_id: parsed.bizsathiProductId,
         _bizsathi_variant_id: parsed.bizsathiVariantId,
         _auraluxe_product_id: parsed.auraluxeProductId,
