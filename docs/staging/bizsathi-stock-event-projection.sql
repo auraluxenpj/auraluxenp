@@ -45,6 +45,8 @@ CREATE TABLE public.bizsathi_sync_control (
   id smallint PRIMARY KEY DEFAULT 1 CHECK (id=1),
   catalogue_enabled boolean NOT NULL DEFAULT false,
   stock_enabled boolean NOT NULL DEFAULT false,
+  source_business_id uuid,
+  source_branch_id uuid,
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO public.bizsathi_sync_control(id,catalogue_enabled,stock_enabled)
@@ -76,6 +78,8 @@ GRANT ALL ON public.bizsathi_stock_baselines TO service_role;
 
 CREATE TABLE public.bizsathi_stock_events (
   event_id uuid PRIMARY KEY,
+  source_business_id uuid NOT NULL,
+  source_branch_id uuid NOT NULL,
   source_table text NOT NULL CHECK (source_table IN (
     'stock_movements','commerce_stock_movements',
     'website_inventory_movements','website_inventory_return_movements'
@@ -140,6 +144,12 @@ DECLARE
 BEGIN
   IF auth.uid() IS NULL OR NOT public.has_role(auth.uid(),'admin'::public.app_role) THEN
     RAISE EXCEPTION 'Auraluxe administrator access required';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.bizsathi_sync_control
+    WHERE id=1 AND source_business_id IS NOT NULL AND source_branch_id IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'Approved BizSathi business and branch identity must be configured before baseline registration';
   END IF;
   IF _quantity IS NULL OR _quantity < 0
      OR _bizsathi_ledger_quantity IS DISTINCT FROM _quantity
@@ -207,6 +217,8 @@ CREATE OR REPLACE FUNCTION public.apply_bizsathi_stock_event(
   _event_id uuid,
   _source_table text,
   _source_id uuid,
+  _business_id uuid,
+  _branch_id uuid,
   _bizsathi_product_id uuid,
   _bizsathi_variant_id uuid,
   _auraluxe_product_id uuid,
@@ -223,6 +235,7 @@ AS $$
 DECLARE
   baseline public.bizsathi_stock_baselines;
   prior public.bizsathi_stock_events;
+  control_row public.bizsathi_sync_control;
   p public.products;
   v public.product_variants;
   normalized_sku text := lower(btrim(_sku));
@@ -230,11 +243,16 @@ BEGIN
   IF coalesce(auth.role(),'') <> 'service_role' THEN
     RAISE EXCEPTION 'Service authorization required';
   END IF;
-  IF NOT coalesce((SELECT stock_enabled FROM public.bizsathi_sync_control WHERE id=1),false)
+  SELECT * INTO control_row FROM public.bizsathi_sync_control WHERE id=1 FOR UPDATE;
+  IF NOT coalesce(control_row.stock_enabled,false)
+     OR control_row.source_business_id IS NULL
+     OR control_row.source_branch_id IS NULL
+     OR control_row.source_business_id IS DISTINCT FROM _business_id
+     OR control_row.source_branch_id IS DISTINCT FROM _branch_id
      OR NOT public.website_inventory_authority_enabled() THEN
-    RAISE EXCEPTION 'Transactional BizSathi stock event sync is not enabled';
+    RAISE EXCEPTION 'Transactional BizSathi stock event sync or approved source branch is not enabled';
   END IF;
-  IF _event_id IS NULL OR _source_id IS NULL OR _source_table IS NULL
+  IF _event_id IS NULL OR _source_id IS NULL OR _business_id IS NULL OR _branch_id IS NULL OR _source_table IS NULL
      OR _source_table NOT IN (
        'stock_movements','commerce_stock_movements',
        'website_inventory_movements','website_inventory_return_movements'
@@ -250,6 +268,8 @@ BEGIN
    FOR UPDATE;
   IF FOUND THEN
     IF prior.event_id=_event_id AND prior.source_table=_source_table AND prior.source_id=_source_id
+       AND prior.source_business_id=_business_id
+       AND prior.source_branch_id=_branch_id
        AND prior.bizsathi_product_id=_bizsathi_product_id
        AND prior.bizsathi_variant_id=_bizsathi_variant_id
        AND prior.auraluxe_product_id=_auraluxe_product_id
@@ -292,10 +312,12 @@ BEGIN
   UPDATE public.products SET stock=stock+_delta,updated_at=now() WHERE id=_auraluxe_product_id;
   UPDATE public.product_variants SET stock=stock+_delta WHERE id=_auraluxe_variant_id;
   INSERT INTO public.bizsathi_stock_events(
-    event_id,source_table,source_id,bizsathi_product_id,bizsathi_variant_id,
-    auraluxe_product_id,auraluxe_variant_id,sku,sku_version,delta,occurred_at
+    event_id,source_business_id,source_branch_id,source_table,source_id,
+    bizsathi_product_id,bizsathi_variant_id,auraluxe_product_id,auraluxe_variant_id,
+    sku,sku_version,delta,occurred_at
   ) VALUES (
-    _event_id,_source_table,_source_id,_bizsathi_product_id,_bizsathi_variant_id,
+    _event_id,_business_id,_branch_id,_source_table,_source_id,
+    _bizsathi_product_id,_bizsathi_variant_id,
     _auraluxe_product_id,_auraluxe_variant_id,normalized_sku,_sku_version,_delta,_occurred_at
   );
   UPDATE public.bizsathi_stock_baselines
@@ -306,7 +328,7 @@ BEGIN
   );
 END;
 $$;
-REVOKE ALL ON FUNCTION public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,uuid,text,bigint,integer,timestamptz)
+REVOKE ALL ON FUNCTION public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,bigint,integer,timestamptz)
 FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,uuid,text,bigint,integer,timestamptz)
 TO service_role;
