@@ -1,0 +1,36 @@
+name: Website stock receiver CI
+
+on:
+  pull_request:
+    paths:
+      - 'src/routes/api.public.bizsathi-stock-event.ts'
+      - 'src/routes/api.public.bizsathi-stock-event.test.ts'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/stock-receiver-ci.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'src/routes/api.public.bizsathi-stock-event.ts'
+      - 'src/routes/api.public.bizsathi-stock-event.test.ts'
+      - 'package.json'
+      - 'bun.lock'
+      - '.github/workflows/stock-receiver-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-stock-receiver-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run test:stock-receiver
+      - run: bunx eslint src/routes/api.public.bizsathi-stock-event.ts src/routes/api.public.bizsathi-stock-event.test.ts
+      - run: bun run build
