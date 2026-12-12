@@ -65,9 +65,8 @@ describe('BizSathi stock event receiver', () => {
       _event_id: EVENT.eventId,
       _source_table: EVENT.sourceTable,
       _source_id: EVENT.sourceId,
-      _business_id: EVENT.businessId,
-      _branch_id: EVENT.branchId,
-      _management_product_id: EVENT.managementProductId,
+      _bizsathi_product_id: EVENT.managementProductId,
+      _bizsathi_variant_id: EVENT.managementVariantId,
       _auraluxe_product_id: EVENT.auraluxeProductId,
       _auraluxe_variant_id: EVENT.auraluxeVariantId,
       _sku: EVENT.sku,
@@ -79,7 +78,10 @@ describe('BizSathi stock event receiver', () => {
 
   it('uses the staging database RPC signature and fixed staging branch identity', async () => {
     process.env['AURALUXE_STOCK_EVENT_ENV'] = 'staging';
-    const stagingEvent = Object.fromEntries(Object.entries(EVENT).filter(([key]) => key !== 'managementVariantId'));
+    const stagingEvent = {
+      ...Object.fromEntries(Object.entries(EVENT).filter(([key]) => key !== 'managementVariantId')),
+      branchId: 'e54cc561-313a-44d9-8777-7ef6cd183021',
+    };
     const response = await invoke(stagingEvent);
     expect(response.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith('apply_bizsathi_stock_event', {
