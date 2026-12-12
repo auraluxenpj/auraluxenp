@@ -112,8 +112,11 @@ BEFORE UPDATE OR DELETE ON public.bizsathi_stock_events
 FOR EACH ROW EXECUTE FUNCTION public.block_bizsathi_stock_event_mutation();
 
 -- Admin records a verified count only when it already matches both the
--- BizSathi ledger and Auraluxe's mapped variant projection. This function
--- intentionally performs no UPDATE on products or product_variants.
+-- BizSathi ledger and Auraluxe's mapped product/variant projection. This
+-- function intentionally performs no UPDATE on products or product_variants.
+-- _last_version must be the BizSathi auraluxe_stock_sync_versions.last_version
+-- captured at the count cutover. Before registering, reconcile/drain all older
+-- outbox events for this SKU; never baseline across an undelivered prior event.
 CREATE OR REPLACE FUNCTION public.register_bizsathi_stock_baseline(
   _bizsathi_product_id uuid,
   _bizsathi_variant_id uuid,
@@ -178,6 +181,7 @@ BEGIN
        AND existing.auraluxe_variant_id=_auraluxe_variant_id
        AND existing.sku=normalized_sku
        AND existing.baseline_quantity=_quantity
+       AND existing.last_version=_last_version
        AND existing.verification_reference=btrim(_verification_reference) THEN
       RETURN jsonb_build_object('ok',true,'duplicate',true,'baselineQuantity',existing.baseline_quantity);
     END IF;
