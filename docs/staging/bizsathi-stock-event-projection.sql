@@ -330,7 +330,7 @@ END;
 $$;
 REVOKE ALL ON FUNCTION public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,bigint,integer,timestamptz)
 FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,uuid,text,bigint,integer,timestamptz)
+GRANT EXECUTE ON FUNCTION public.apply_bizsathi_stock_event(uuid,text,uuid,uuid,uuid,uuid,uuid,uuid,uuid,text,bigint,integer,timestamptz)
 TO service_role;
 
 COMMENT ON TABLE public.bizsathi_stock_baselines IS
