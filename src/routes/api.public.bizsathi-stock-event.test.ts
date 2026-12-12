@@ -16,6 +16,7 @@ const EVENT = {
   skuVersion: 1,
   delta: -1,
   managementProductId: '44444444-4444-4444-8444-444444444444',
+  managementVariantId: '55555555-5555-4555-8555-555555555555',
   auraluxeProductId: '66666666-6666-4666-8666-666666666666',
   auraluxeVariantId: '77777777-7777-4777-8777-777777777777',
   occurredAt: '2026-11-23T08:00:00.000Z',
@@ -46,6 +47,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete process.env['WEBSITE_INVENTORY_SYNC_SECRET'];
+  delete process.env['AURALUXE_STOCK_EVENT_ENV'];
 });
 
 describe('BizSathi stock event receiver', () => {
@@ -63,8 +65,31 @@ describe('BizSathi stock event receiver', () => {
       _event_id: EVENT.eventId,
       _source_table: EVENT.sourceTable,
       _source_id: EVENT.sourceId,
+      _bizsathi_product_id: EVENT.managementProductId,
+      _bizsathi_variant_id: EVENT.managementVariantId,
+      _auraluxe_product_id: EVENT.auraluxeProductId,
+      _auraluxe_variant_id: EVENT.auraluxeVariantId,
+      _sku: EVENT.sku,
+      _sku_version: EVENT.skuVersion,
+      _delta: EVENT.delta,
+      _occurred_at: EVENT.occurredAt,
+    });
+  });
+
+  it('uses the staging database RPC signature and fixed staging branch identity', async () => {
+    process.env['AURALUXE_STOCK_EVENT_ENV'] = 'staging';
+    const stagingEvent = {
+      ...Object.fromEntries(Object.entries(EVENT).filter(([key]) => key !== 'managementVariantId')),
+      branchId: 'e54cc561-313a-44d9-8777-7ef6cd183021',
+    };
+    const response = await invoke(stagingEvent);
+    expect(response.status).toBe(200);
+    expect(mocks.rpc).toHaveBeenCalledWith('apply_bizsathi_stock_event', {
+      _event_id: EVENT.eventId,
+      _source_table: EVENT.sourceTable,
+      _source_id: EVENT.sourceId,
       _business_id: EVENT.businessId,
-      _branch_id: EVENT.branchId,
+      _branch_id: 'e54cc561-313a-44d9-8777-7ef6cd183021',
       _management_product_id: EVENT.managementProductId,
       _auraluxe_product_id: EVENT.auraluxeProductId,
       _auraluxe_variant_id: EVENT.auraluxeVariantId,
@@ -73,6 +98,14 @@ describe('BizSathi stock event receiver', () => {
       _delta: EVENT.delta,
       _occurred_at: EVENT.occurredAt,
     });
+  });
+
+  it('rejects staging events from any branch other than the configured staging source', async () => {
+    process.env['AURALUXE_STOCK_EVENT_ENV'] = 'staging';
+    const stagingEvent = Object.fromEntries(Object.entries(EVENT).filter(([key]) => key !== 'managementVariantId'));
+    const response = await invoke({ ...stagingEvent, branchId: '88888888-8888-4888-8888-888888888888' });
+    expect(response.status).toBe(400);
+    expect(mocks.rpc).not.toHaveBeenCalled();
   });
 
   it('rejects malformed and unexpected business events', async () => {
