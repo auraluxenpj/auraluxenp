@@ -225,7 +225,7 @@ BEGIN
      OR NOT public.website_inventory_authority_enabled() THEN
     RAISE EXCEPTION 'Transactional BizSathi stock event sync is not enabled';
   END IF;
-  IF _event_id IS NULL OR _source_id IS NULL
+  IF _event_id IS NULL OR _source_id IS NULL OR _source_table IS NULL
      OR _source_table NOT IN (
        'stock_movements','commerce_stock_movements',
        'website_inventory_movements','website_inventory_return_movements'
