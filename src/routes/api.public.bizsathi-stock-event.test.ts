@@ -79,7 +79,7 @@ describe('BizSathi stock event receiver', () => {
 
   it('uses the staging database RPC signature and fixed staging branch identity', async () => {
     process.env['AURALUXE_STOCK_EVENT_ENV'] = 'staging';
-    const { managementVariantId: _unused, ...stagingEvent } = EVENT;
+    const stagingEvent = Object.fromEntries(Object.entries(EVENT).filter(([key]) => key !== 'managementVariantId'));
     const response = await invoke(stagingEvent);
     expect(response.status).toBe(200);
     expect(mocks.rpc).toHaveBeenCalledWith('apply_bizsathi_stock_event', {
@@ -100,7 +100,7 @@ describe('BizSathi stock event receiver', () => {
 
   it('rejects staging events from any branch other than the configured staging source', async () => {
     process.env['AURALUXE_STOCK_EVENT_ENV'] = 'staging';
-    const { managementVariantId: _unused, ...stagingEvent } = EVENT;
+    const stagingEvent = Object.fromEntries(Object.entries(EVENT).filter(([key]) => key !== 'managementVariantId'));
     const response = await invoke({ ...stagingEvent, branchId: '88888888-8888-4888-8888-888888888888' });
     expect(response.status).toBe(400);
     expect(mocks.rpc).not.toHaveBeenCalled();
