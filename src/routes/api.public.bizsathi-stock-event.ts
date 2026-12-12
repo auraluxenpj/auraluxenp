@@ -2,20 +2,24 @@ import { createFileRoute } from '@tanstack/react-router';
 import { z } from 'zod';
 
 const MAX_BODY_BYTES = 32 * 1024;
-const eventSchema = z.object({
+const eventFields = {
   eventId: z.string().uuid(),
   sourceTable: z.enum(['stock_movements','commerce_stock_movements','website_inventory_movements','website_inventory_return_movements']),
   sourceId: z.string().uuid(),
   businessId: z.string().uuid(),
   branchId: z.string().uuid(),
-  managementProductId: z.string().uuid(),
-  managementVariantId: z.string().uuid(),
   sku: z.string().trim().min(1).max(80),
   skuVersion: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
   delta: z.number().int().min(-1_000_000).max(1_000_000).refine(v => v !== 0),
+  managementProductId: z.string().uuid(),
   auraluxeProductId: z.string().uuid(),
   auraluxeVariantId: z.string().uuid(),
   occurredAt: z.string().datetime({ offset: true }),
+};
+const stagingEventSchema = z.object(eventFields).strict();
+const productionEventSchema = z.object({
+  ...eventFields,
+  managementVariantId: z.string().uuid(),
 }).strict();
 
 const reconciliationSchema = z.object({
@@ -34,7 +38,9 @@ const reconciliationSchema = z.object({
   managementActorId: z.string().uuid(),
 }).strict();
 
-const requestSchema = z.union([eventSchema, reconciliationSchema]);
+const stagingRequestSchema = z.union([stagingEventSchema, reconciliationSchema]);
+const productionRequestSchema = z.union([productionEventSchema, reconciliationSchema]);
+const STAGING_SOURCE_BRANCH_ID = 'e54cc561-313a-44d9-8777-7ef6cd183021';
 
 type Db = {
   rpc: (name: string, args: Record<string, unknown>) => Promise<{
@@ -62,15 +68,17 @@ export const Route = createFileRoute('/api/public/bizsathi-stock-event')({
 
     const contentLength = Number(request.headers.get('content-length') ?? 0);
     if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) return json({ error: 'Request too large' }, 413);
-    let parsed: z.infer<typeof requestSchema>;
+    const isStaging = process.env['AURALUXE_STOCK_EVENT_ENV'] === 'staging';
+    let parsed: z.infer<typeof stagingRequestSchema> | z.infer<typeof productionRequestSchema>;
     try {
       const raw = await request.text();
       if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) return json({ error: 'Request too large' }, 413);
-      parsed = requestSchema.parse(JSON.parse(raw));
+      parsed = (isStaging ? stagingRequestSchema : productionRequestSchema).parse(JSON.parse(raw));
     } catch {
       return json({ error: 'Invalid stock event' }, 400);
     }
     if (parsed.businessId !== 'c0f0ed15-97e4-4859-ac8f-a2d4e81f5b01') return json({ error: 'Unknown source business' }, 400);
+    if (isStaging && parsed.branchId !== STAGING_SOURCE_BRANCH_ID) return json({ error: 'Unknown staging source branch' }, 400);
 
     try {
       const { supabaseAdmin } = await import('@/integrations/supabase/client.server');
@@ -99,21 +107,34 @@ export const Route = createFileRoute('/api/public/bizsathi-stock-event')({
         return json({ ok: true, result: result.data });
       }
 
-      const result = await db.rpc('apply_bizsathi_stock_event', {
-        _event_id: parsed.eventId,
-        _source_table: parsed.sourceTable,
-        _source_id: parsed.sourceId,
-        _business_id: parsed.businessId,
-        _branch_id: parsed.branchId,
-        _bizsathi_product_id: parsed.managementProductId,
-        _bizsathi_variant_id: parsed.managementVariantId,
-        _auraluxe_product_id: parsed.auraluxeProductId,
-        _auraluxe_variant_id: parsed.auraluxeVariantId,
-        _sku: parsed.sku,
-        _sku_version: parsed.skuVersion,
-        _delta: parsed.delta,
-        _occurred_at: parsed.occurredAt,
-      });
+      const result = isStaging
+        ? await db.rpc('apply_bizsathi_stock_event', {
+            _event_id: parsed.eventId,
+            _source_table: parsed.sourceTable,
+            _source_id: parsed.sourceId,
+            _business_id: parsed.businessId,
+            _branch_id: parsed.branchId,
+            _management_product_id: parsed.managementProductId,
+            _auraluxe_product_id: parsed.auraluxeProductId,
+            _auraluxe_variant_id: parsed.auraluxeVariantId,
+            _sku: parsed.sku,
+            _sku_version: parsed.skuVersion,
+            _delta: parsed.delta,
+            _occurred_at: parsed.occurredAt,
+          })
+        : await db.rpc('apply_bizsathi_stock_event', {
+            _event_id: parsed.eventId,
+            _source_table: parsed.sourceTable,
+            _source_id: parsed.sourceId,
+            _bizsathi_product_id: parsed.managementProductId,
+            _bizsathi_variant_id: 'managementVariantId' in parsed ? parsed.managementVariantId : null,
+            _auraluxe_product_id: parsed.auraluxeProductId,
+            _auraluxe_variant_id: parsed.auraluxeVariantId,
+            _sku: parsed.sku,
+            _sku_version: parsed.skuVersion,
+            _delta: parsed.delta,
+            _occurred_at: parsed.occurredAt,
+          });
       if (result.error || !result.data || typeof result.data !== 'object') {
         const detail = result.error?.message ?? '';
         const status = /disabled/i.test(detail) ? 503 : /baseline|mapping|out-of-order|negative|reused/i.test(detail) ? 409 : 503;
